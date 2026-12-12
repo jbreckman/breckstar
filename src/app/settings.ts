@@ -68,6 +68,12 @@ export interface Settings {
   justify: boolean;
   /** Show the ruler line above the text when a document opens (^OT changes it). */
   ruler: boolean;
+  /**
+   * Find options used when none are typed (WSCHANGE's setting): they fill the
+   * Options field of the Find and Find & Replace dialogs. N, A, R and M only
+   * count when replacing.
+   */
+  findOptions: string;
   /** Logged directory to start in ("" = host default). */
   startDirectory: string;
   /** Index: "index every word" default. */
@@ -93,8 +99,8 @@ export const DEFAULT_FKEYS: Record<string, string> = {
   F2: "^U",
   F3: "^PS",
   F4: "^PB",
-  // Underline the whole line: ^PS at each end.
-  F5: "^QS^PS^QD^PS",
+  // Starts or ends underlining, like F3.
+  F5: "^PS",
   F6: "^KS",
   F7: "^KB",
   F8: "^KK",
@@ -157,17 +163,18 @@ export const DEFAULT_FKEY_LABELS: Record<string, string> = {
   "S-F10": "Break",
 };
 
-/** Function keys whose definition and label changed: [old definition, old label]. */
-const OLD_FKEYS: Record<string, [string, string]> = {
-  F5: ["^Y", "DelLine"],
-  F6: ["^T", "DelWord"],
-  F7: ["^B", "Align"],
-  F8: ["{Ruler}", "Ruler"],
-  F9: ["^KS", "Save &"],
-  F10: ["^KD", "Done"],
-  "S-F9": ["^KB", "Beg Blk"],
-  "S-F10": ["^KK", "End Blk"],
-};
+/** Function keys whose definition or label changed: [key, old definition, old label]. */
+const OLD_FKEYS: Array<[string, string, string]> = [
+  ["F5", "^Y", "DelLine"],
+  ["F5", "^QS^PS^QD^PS", "UndLine"],
+  ["F6", "^T", "DelWord"],
+  ["F7", "^B", "Align"],
+  ["F8", "{Ruler}", "Ruler"],
+  ["F9", "^KS", "Save &"],
+  ["F10", "^KD", "Done"],
+  ["S-F9", "^KB", "Beg Blk"],
+  ["S-F10", "^KK", "End Blk"],
+];
 
 /** The shorthand definitions WordStar ships with (Shorthand Menu, p.239). */
 export const DEFAULT_SHORTHAND: Record<string, ShorthandDef> = {
@@ -209,6 +216,7 @@ export function defaultSettings(os: string): Settings {
     hyphenHelp: false,
     justify: false,
     ruler: false,
+    findOptions: "G",
     startDirectory: "",
     indexEveryWord: false,
     defaultPrinter: "SYSTEM",
@@ -250,7 +258,7 @@ export function mergeSettings(stored: unknown, os: string): Settings {
     s.smartKeyDefs = { ...defsFromCodes(codes, lead), ...defs };
   }
   // Function keys still as an earlier version shipped them take the new set; changed ones stay.
-  for (const [k, [def, label]] of Object.entries(OLD_FKEYS)) {
+  for (const [k, def, label] of OLD_FKEYS) {
     if (s.fkeys[k] === def) s.fkeys[k] = DEFAULT_FKEYS[k];
     if (s.fkeyLabels[k] === label) s.fkeyLabels[k] = DEFAULT_FKEY_LABELS[k];
   }

@@ -413,12 +413,14 @@ export class PrintFormatter {
         break;
       }
       case "PN": {
+        // .pn n restarts the numbers at n; either way page numbers print
+        // (a bare .pn at the top of a script is how they are turned on).
         const v = n();
         if (v !== null) {
           if (this.page) this.page.number = v;
           this.pageNo = v;
-          this.pageNumbers = true;
         }
+        this.pageNumbers = true;
         break;
       }
       case "OP":

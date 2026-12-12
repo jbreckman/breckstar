@@ -137,6 +137,10 @@ export class Editor implements View {
   columnReplace = false;
   markers: Anchor[] = [];
   lastFind = new Anchor("last-find");
+  /** Where the last block moved (^KV) or erased (^KY) was: ^QV goes back there. */
+  blockWas = new Anchor("block-was");
+  /** Which ^QV goes to: the last find, or where the last block was, whichever came last. */
+  lastJump: "find" | "block" | null = null;
   /** Position before the last command, for ^QP. */
   prevPos: Pos | null = null;
   unerase: string | null = null;
@@ -187,7 +191,7 @@ export class Editor implements View {
     // A Final Draft script is typed ragged right, with no dot commands: justification off, as ^OJ would.
     if (kind === "fdx" && !nondoc) this.fmt.setOverride("justify", { justify: false }, 0);
     this.attrs = new AttrTracker(this.doc);
-    for (const a of [this.blockB, this.blockK, this.lastFind]) this.doc.registerAnchor(a);
+    for (const a of [this.blockB, this.blockK, this.lastFind, this.blockWas]) this.doc.registerAnchor(a);
     for (let i = 0; i < 10; i++) {
       const a = new Anchor("marker-" + i);
       this.doc.registerAnchor(a);

@@ -60,6 +60,14 @@ export function decodeDocument(bytes: Uint8Array): WsFileData {
     if (b === 0x1a) break; // ^Z end of file
     if (b === 0x1d) {
       const len = symmetricalLength(bytes, i);
+      if (len > 0 && bytes[i + 3] === 0x0b) {
+        // A page-break marker WordStar 5 leaves where a page ended when the
+        // file was saved (followed by CR and a high-bit LF). WordStar works the
+        // pages out afresh, so it is dropped rather than kept at a stale place.
+        flavor = "ws5+";
+        i += len;
+        continue;
+      }
       if (len > 0) {
         if (nextBlob <= BLOB_LAST) {
           const ch = String.fromCharCode(nextBlob++);
@@ -95,7 +103,9 @@ export function decodeDocument(bytes: Uint8Array): WsFileData {
     if (low === 0x0d) {
       const nx = i + 1 < n ? bytes[i + 1] : -1;
       if (nx === 0x0a || nx === 0x8a) {
-        const soft = b === 0x8d || nx === 0x8a;
+        // CR with a high-bit LF is still a hard return: WordStar 5 sets the
+        // LF's high bit where a page ended.
+        const soft = b === 0x8d;
         pushLine(soft ? "soft" : "hard");
         i += 2;
       } else {

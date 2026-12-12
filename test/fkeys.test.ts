@@ -25,11 +25,12 @@ describe("function key labels", () => {
 });
 
 describe("function keys", () => {
-  it("F5 underlines the whole line", async () => {
-    const ws = await editing("INT. LAMP ROOM - NIGHT\nRain.\n");
+  it("F5 starts or ends underlining", async () => {
+    const ws = await editing("Rain.\n");
     await ws.keys("{F5}");
-    expect(ws.editor().doc.lines[0].text).toBe("\x13INT. LAMP ROOM - NIGHT\x13");
-    expect(ws.editor().doc.lines[1].text).toBe("Rain.");
+    await ws.type("wet");
+    await ws.keys("{F5}");
+    expect(ws.editor().doc.lines[0].text).toBe("\x13wet\x13Rain.");
   });
 
   it("F6 saves, F7 and F8 mark a block, F9 and F10 go to the top and bottom", async () => {
@@ -68,5 +69,11 @@ describe("saved settings from an earlier version", () => {
     }
     expect(s.fkeys.F10).toBe("My macro");
     expect(s.fkeyLabels.F10).toBe("Mine");
+  });
+
+  it("F5 from the release that underlined the whole line now starts or ends underlining", () => {
+    const s = mergeSettings({ fkeys: { F5: "^QS^PS^QD^PS" }, fkeyLabels: { F5: "UndLine" } }, "mac");
+    expect(s.fkeys.F5).toBe("^PS");
+    expect(s.fkeyLabels.F5).toBe("UndLine");
   });
 });

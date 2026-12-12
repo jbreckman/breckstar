@@ -111,9 +111,12 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
       await app.directory.load(app.logged);
       continue;
     }
-    // Commands are plain letters (upper or lower case); ^J and F1 are help.
-    const L = key.k.length === 1 ? key.k.toUpperCase() : key.k === "^J" || key.k === "F1" ? "J" : key.k;
-    app.cmd = key.k.length === 1 ? key.k.toUpperCase() : "";
+    // Commands are plain letters (upper or lower case), or the same letters with
+    // Ctrl (^F F turns the directory off and on again); ^J and F1 are help.
+    // ^W and ^Z scroll the directory; Enter, Tab, Backspace and ^U do nothing.
+    const ctrl = /^\^[A-Z]$/.test(key.k) && !"HIMUWZ".includes(key.k[1]) ? key.k[1] : null;
+    const L = ctrl ?? (key.k.length === 1 ? key.k.toUpperCase() : key.k === "F1" ? "J" : key.k);
+    app.cmd = ctrl ?? (key.k.length === 1 ? key.k.toUpperCase() : "");
     try {
       switch (key.k === "Esc" ? "Esc" : L) {
         case "D":
@@ -225,6 +228,8 @@ async function toggleDirectory(app: App) {
   }
   const r = await app.prompt("File specification for the directory?", {
     initial: app.directory.spec === "*" ? "" : app.directory.spec,
+    // The last one is shown; typing replaces it (^F F *.* shows every file again).
+    replaceFirst: true,
     recall: "dirspec",
     maxLength: 64,
     before: ["Wildcards are allowed, for example X*.LTR or *.DOC.  Press Enter for all files.", ""],

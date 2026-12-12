@@ -713,7 +713,7 @@ dots. This command is not shown on the Onscreen Format Menu.`,
 Prints the text between a pair of {^B} controls in boldface. On the screen
 the text is highlighted. Put one {^PB} before the text and one after it.`,
 
-  "^PS": `{^PS}  UNDERLINE   (or F3)
+  "^PS": `{^PS}  UNDERLINE   (or F3 or F5)
 
 Underlines the text between a pair of {^S} controls. Spaces between words
 are underlined only if {.UL on} is used.`,
@@ -878,10 +878,12 @@ Returns the cursor to where it was before the last {^Q} cursor command,
 find, go to page or go to marker. Use it right after that command; press
 {^QP} again to go back.`,
 
-  "^QV": `{^QV}  LAST FIND POSITION
+  "^QV": `{^QV}  LAST FIND OR BLOCK POSITION
 
-Moves the cursor to where the last find ({^QF} {^QA} {^L}) left it, or,
-if there has been no find, to the beginning of the marked block.`,
+Moves the cursor to where the last find ({^QF} {^QA} {^L}) left it, or to
+where the last block moved ({^KV}) or erased ({^KY}) used to be, whichever
+came last. To undo a move, press {^QV}, then {^KV}: the block is still
+marked, and moves back.`,
 
   "^QB": `{^QB}  BEGINNING OF BLOCK
 
@@ -893,9 +895,13 @@ Moves the cursor to the block end marker {<K>}, if it is set.`,
 
   "^QF": `{^QF}  FIND TEXT   (or Ctrl-F1)
 
-Finds text. At "Find What?" type the text to look for (up to 65 characters)
-and press Enter. At "Option(s)?" type any options, in any order, and press
-Enter (or just press Enter for none):
+Finds text. In the Find box, type the text to look for (up to 65
+characters); the last text found is shown above the field, and if you leave
+the field empty WordStar looks for that again ({^R} brings it back to edit).
+Press {Tab} or {Enter} for Options: the field holds the default options
+({G}, set on the settings screen); type others to replace them, or a space
+for none. Press {F10} or {^K} (or {Enter} on Options) to find, {^U} or {Esc}
+to cancel.
   {W}  whole words only
   {U}  ignore uppercase and lowercase
   {B}  search backward from the cursor
@@ -908,15 +914,17 @@ stands for a carriage return.`,
 
   "^QA": `{^QA}  FIND AND REPLACE   (or Ctrl-F3)
 
-Finds text and replaces it. At "Find What?" type the text to look for and
-press Enter; at "Replace with?" type the new text (or just press Enter to
-erase what is found). At "Option(s)?" type any options and press Enter:
+Finds text and replaces it. In the Find & Replace box, type the text to find,
+press {Tab}, type the new text (leave it empty to erase what is found), press
+{Tab} again for the options, then {F10} or {^K}. The last find and
+replacement are shown above their fields. Options:
   {W}  whole words only            {U}  ignore uppercase and lowercase
-  {B}  search backward             {?}  {?} in the find text matches anything
-  {G}  replace in the whole file, from the beginning (the end with {B})
-  {R}  replace in the rest of the file, from the cursor
-  {N}  replace without asking
+  {M}  the replacement takes the case of the text it replaces
+  {?}  {?} in the find text matches anything
   {A}  align the paragraph after each replacement
+  {R}  replace in the rest of the file, from the cursor
+  {G}  replace throughout the file, from the beginning (the end with {B})
+  {N}  replace without asking      {B}  search backward
   {n}  a number: replace n occurrences
 Unless you use {N}, WordStar shows {Replace Y/N} in the status line at each
 occurrence: press {Y} to replace it or {N} to skip it. {^U} stops.
@@ -1059,14 +1067,14 @@ lines of the screen show F1-F10 (bottom) and Shift-F1-F10 (top).
   F2    {^U} unerase      {^OC} center        {^L} find again      {─}
   F3    {^PS} underline   {^QL} check rest    {^QA} find/replace   {┌}
   F4    {^PB} bold        {^QN} check word    {^QI} go to page     {┐}
-  F5    underline line  {^KY} erase block   {^QY} erase right    {└}
+  F5    {^PS} underline   {^KY} erase block   {^QY} erase right    {└}
   F6    {^KS} save        {^KH} hide block    {^Q Del} erase left  {┘}
   F7    {^KB} begin block {^KV} move block    {^QU} align rest     {┬}
   F8    {^KK} end block   {^KC} copy block    {^OO} ruler to text  {┴}
   F9    {^QR} top of file no page break     {^QS} left side      {├}
   F10   {^QC} end of file page break        {^QD} right side     {┤}
 
-F5 puts {^PS} at both ends of the line. Shift-F9 puts {.cp 3} above the
+F3 and F5 both underline. Shift-F9 puts {.cp 3} above the
 cursor's line (keep the next 3 lines on one page); Shift-F10 puts {.pa}
 there (start a new page). The Alt keys type line-drawing characters.
 All of these can be changed, and the labels turned off, on the settings

@@ -318,6 +318,8 @@ async function copyBlock(ed: Editor, move: boolean) {
     // Place an anchor at the insertion point so it follows the deletion.
     const before = comparePos(at, b) <= 0;
     doc.delete(b, k);
+    ed.blockWas.setTo(b);
+    ed.lastJump = "block";
     let ins: Pos = at;
     if (!before) {
       // The insertion point moved up/left by the deleted span.
@@ -500,6 +502,8 @@ async function deleteBlock(ed: Editor) {
   if (!(await ed.confirmBigDelete(text.length, true))) return;
   const b = { line: ed.blockB.line, col: ed.blockB.col };
   doc.delete(b, ed.blockK);
+  ed.blockWas.setTo(b);
+  ed.lastJump = "block";
   ed.saveUnerase(text);
   ed.cursor = b;
   ed.blockB.setTo(null);
@@ -894,7 +898,9 @@ async function quickCommand(ed: Editor, key: Key) {
       }
       return;
     case "V": {
-      const target = ed.lastFind.set ? ed.lastFind : ed.blockB.set ? ed.blockB : null;
+      // The last find, or where the last moved or erased block was, whichever came last.
+      const target =
+        ed.lastJump === "block" && ed.blockWas.set ? ed.blockWas : ed.lastFind.set ? ed.lastFind : ed.blockWas.set ? ed.blockWas : ed.blockB.set ? ed.blockB : null;
       if (!target) return void app.beep();
       ed.markPrev();
       ed.setCursor(target);

@@ -170,6 +170,18 @@ const FILES: Item[] = [
   { key: "Y", label: "Index every word", value: (s) => onOff(s.indexEveryWord), change: (_a, s) => void (s.indexEveryWord = !s.indexEveryWord) },
   { key: "4", label: "Right justify", value: (s) => onOff(s.justify), change: (_a, s) => void (s.justify = !s.justify) },
   { key: "5", label: "Ruler line", value: (s) => onOff(s.ruler), change: (_a, s) => void (s.ruler = !s.ruler) },
+  {
+    key: "7",
+    label: "Find options",
+    value: (s) => s.findOptions || "(none)",
+    change: async (app, s) => {
+      const r = await app.prompt("Find options to use when you type none (e.g. G)?", { initial: s.findOptions, maxLength: 16 });
+      if (r.kind !== "ok") return;
+      const v = r.value.toUpperCase().replace(/\s+/g, "");
+      if (/^[WUB?GMNRA0-9]*$/.test(v)) s.findOptions = v;
+      else await app.message("Options are W U B ? G M N R A and a number.");
+    },
+  },
 ];
 
 const ALL = [...DISPLAY, ...KEYBOARD, ...FILES];

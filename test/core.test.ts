@@ -28,6 +28,18 @@ describe("wsfile", () => {
     const out = encodeDocument(d.lines, { header: d.header, blobs: d.blobs });
     expect([...out]).toEqual([...bytes]);
   });
+  it("drops WordStar 5's page-break marker and keeps the hard return after it", () => {
+    // Where a page ended when the file was saved: a 0Bh sequence, then CR and a high-bit LF.
+    const marker = [0x1d, 0x20, 0x00, 0x0b, 0xef, 0x00, 0x37, 0x00, 0x00, 0x00, 0x8f, 0x33, 0x01, ...Array(19).fill(0), 0x20, 0x00, 0x1d];
+    const bytes = new Uint8Array([...enc("--- LAST LINE OF A PAGE"), ...marker, 0x0d, 0x8a, ...enc("FIRST LINE OF THE NEXT\r\n\x1A")]);
+    const d = decodeDocument(bytes);
+    expect(d.lines.map((l) => [l.text, l.end])).toEqual([
+      ["--- LAST LINE OF A PAGE", "hard"],
+      ["FIRST LINE OF THE NEXT", "hard"],
+      ["", "eof"],
+    ]);
+    expect(d.blobs.size).toBe(0);
+  });
 });
 
 describe("justify", () => {

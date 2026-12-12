@@ -258,10 +258,14 @@ function specToRegex(spec: string): RegExp {
   const res = parts.map((p) => {
     // DOS: "*" alone (or "*.*") matches everything, "X*.LTR" etc.
     if (p === "*" || p === "*.*") return ".*";
-    return p
-      .split("")
-      .map((ch) => (ch === "*" ? ".*" : ch === "?" ? "." : ch.replace(/[.+^${}()|[\]\\]/g, "\\$&")))
-      .join("");
+    const conv = (q: string) =>
+      q
+        .split("")
+        .map((ch) => (ch === "*" ? ".*" : ch === "?" ? "." : ch.replace(/[.+^${}()|[\]\\]/g, "\\$&")))
+        .join("");
+    // As in DOS, "X*.*" also takes names with no extension.
+    if (p.endsWith(".*")) return conv(p.slice(0, -2)) + "(?:\\..*)?";
+    return conv(p);
   });
   return new RegExp(`^(?:${res.join("|")})$`, "i");
 }
@@ -389,7 +393,8 @@ export async function editField(input: Input, field: Field, opts: PromptOptions,
     const key: Key = await input.next();
     const k = key.k;
     if (k === "^M") {
-      if (opts.recall) rememberAnswer(opts.recall, field.value);
+      // An empty answer leaves the previous one for ^R (Enter through an empty dialog field).
+      if (opts.recall && field.value) rememberAnswer(opts.recall, field.value);
       return { kind: "ok", value: field.value };
     }
     if (opts.exitKeys?.includes(k)) return { kind: "key", key: k, value: field.value };

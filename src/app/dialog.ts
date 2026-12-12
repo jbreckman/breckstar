@@ -34,6 +34,15 @@ export interface DialogItem {
   /** Lines shown under the box while this field is active (e.g. the printer list). */
   below?: () => string[];
   recall?: string;
+  /** ^P types a control character and ^N a carriage return (find text); they show as ^B, ^N ... */
+  controls?: boolean;
+  /** Longest answer (default: the field width, at least 64). */
+  maxLength?: number;
+}
+
+/** How a find string shows: control characters as ^B, a carriage return as ^N. */
+export function showControls(s: string): string {
+  return s.replace(/\n/g, "^N").replace(/[\x00-\x1f]/g, (c) => "^" + String.fromCharCode(c.charCodeAt(0) + 64));
 }
 
 export class DialogBox implements Panel {
@@ -79,15 +88,22 @@ export class DialogBox implements Panel {
     for (const [r, c, t] of this.notes) fb.rich(row + 1 + r, c + pad, t, 0, F_BRIGHT);
     this.items.forEach((it, i) => {
       fb.text(row + 1 + it.at[0], it.at[1] + pad, it.label);
-      if (it.show) fb.text(row + 1 + it.show[0], it.show[1] + pad, it.current ?? it.value, F_BRIGHT);
+      if (it.show) {
+        const cur = it.current ?? it.value;
+        fb.text(row + 1 + it.show[0], it.show[1] + pad, it.controls ? showControls(cur) : cur, F_BRIGHT);
+      }
       const [fr, fc0, fw] = it.field;
       const fc = fc0 + pad;
       const f = this.fields[i];
       const y = row + 1 + fr;
       fb.fill(y, fc, Math.min(fw, fb.cols - 1 - fc), 32, F_REVERSE);
-      const shown = f.value.slice(Math.max(0, f.cursor - fw + 1), Math.max(0, f.cursor - fw + 1) + fw);
+      // Control characters take two columns (^B); the cursor counts them so.
+      const text = it.controls ? showControls(f.value) : f.value;
+      const at = it.controls ? showControls(f.value.slice(0, f.cursor)).length : f.cursor;
+      const from = Math.max(0, at - fw + 1);
+      const shown = text.slice(from, from + fw);
       fb.text(y, fc, it.dots ? shown.replace(/ /g, "\u00b7") : shown, F_REVERSE);
-      if (f.active) fb.setCursor(y, Math.min(fc + fw - 1, fc + Math.min(f.cursor, fw - 1)));
+      if (f.active) fb.setCursor(y, Math.min(fc + fw - 1, fc + at - from));
     });
   }
 }
@@ -144,8 +160,9 @@ export async function runDialog(app: App, box: DialogBox, help?: () => Promise<v
       const exits = ["^I", "S-Tab", "^E", "F10", "^K", "F2", "F1"];
       if (!it.directory) exits.push("^X");
       const r = await editField(app.input, f, {
-        maxLength: Math.max(it.field[2], one ? 1 : 64),
+        maxLength: it.maxLength ?? Math.max(it.field[2], one ? 1 : 64),
         recall: it.recall,
+        controls: it.controls,
         directory: it.directory ? dir : null,
         exitKeys: exits,
         filter: (s: string) => {

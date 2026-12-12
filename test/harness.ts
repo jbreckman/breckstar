@@ -35,6 +35,8 @@ export interface Running {
   settle(): Promise<void>;
   read(path: string): Promise<string>;
   write(path: string, text: string): Promise<void>;
+  /** WordStar has exited (X at the Opening Menu). */
+  exited(): boolean;
 }
 
 export async function run(settings: Record<string, unknown> = {}): Promise<Running> {
@@ -81,7 +83,8 @@ export async function run(settings: Record<string, unknown> = {}): Promise<Runni
   await app.init();
   app.openSettings = async () => {};
   app.input.special.OpenFile = openFileAction(app);
-  void openingMenu(app);
+  let exited = false;
+  void openingMenu(app).then(() => (exited = true));
 
   const input = app.input as unknown as { waiter: unknown; queue: unknown[]; waitMs: number };
   const settle = async () => {
@@ -119,6 +122,7 @@ export async function run(settings: Record<string, unknown> = {}): Promise<Runni
     settle,
     read: async (path) => new TextDecoder().decode(await fs.read(path)),
     write: async (path, text) => fs.write(path, new TextEncoder().encode(text)),
+    exited: () => exited,
   };
   return r;
 }
