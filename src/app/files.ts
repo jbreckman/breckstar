@@ -3,6 +3,7 @@
  * rename, delete, protect, logged drive/directory, run a command, the
  * clipboard, and printing from the editor.
  */
+import { reloadFdx } from "../formats/fdx-source";
 import { Line, SEP_HARD, SEP_SOFT, SOFT_SPACE, splitFlat } from "../core/doc";
 import { asciiFold } from "../core/rich";
 import { isRepresentable } from "../core/cp437";
@@ -11,6 +12,7 @@ import { errorCode } from "../platform/errors";
 import { escapeRich, wrapText, type App } from "./app";
 import { Editor } from "./editor";
 import { printDialog } from "./printing";
+import { commitNote } from "./notes";
 import { rememberAnswer, TextPanel } from "./ui";
 
 const OPEN_HELP = [
@@ -83,7 +85,7 @@ export async function openDocument(app: App, nondoc: boolean, presetName?: strin
         return new Editor(app, path, loadNondocument(bytes, path), true, "nondoc", null, new Map(), prot);
       }
       const loaded = await loadDocument(bytes, path);
-      const ed = new Editor(app, path, loaded.lines, false, loaded.kind, loaded.header, loaded.blobs, prot);
+      const ed = new Editor(app, path, loaded.lines, false, loaded.kind, loaded.header, loaded.blobs, prot, loaded.fdx ?? null);
       if (loaded.warning) {
         app.view = ed;
         await app.message(loaded.warning);
@@ -106,18 +108,72 @@ export function backupName(app: App, path: string): string {
 
 export async function encodeEditor(ed: Editor, lines: Line[] = ed.doc.lines): Promise<Uint8Array> {
   if (ed.nondoc) return saveNondocument(lines);
-  return saveDocument(lines, ed.kind, {
+  ed.syncEmbedded();
+  const data = await saveDocument(lines, ed.kind, {
     header: ed.header,
     blobs: ed.blobs,
     highBitWordEnds: ed.app.settings.highBitWordEnds,
     title: ed.app.host.fs.basename(ed.path),
+    fdx: ed.fdx,
   });
+  // The saved file becomes the original the next save is compared with.
+  if (ed.kind === "fdx" && ed.fdx) ed.fdx = reloadFdx(data, lines) ?? ed.fdx;
+  return data;
+}
+
+/** S at the Opening Menu: Speed Write, a new document named when it is saved. */
+export function speedWrite(app: App): Editor {
+  return new Editor(app, "", [{ text: "", end: "eof" }], false, "wordstar", null, new Map(), false);
+}
+
+/**
+ * Ask for the name to save the document under (a Speed Write document's
+ * first save, or ^KT). The wording is a reconstruction: the Release 5 manual
+ * doesn't show this prompt. Returns false if cancelled.
+ */
+async function nameDocument(ed: Editor): Promise<boolean> {
+  const app = ed.app;
+  for (;;) {
+    const picked = await askFile(app, "Name of file to save as?", [], "open");
+    if (!picked) return false;
+    if (/\.\$[A-Z]\$$/i.test(picked.path)) {
+      await app.message("Can't edit temporary files (files with $ in name extension).");
+      continue;
+    }
+    if (picked.path !== ed.path) {
+      const ok = await confirmOverwrite(app, picked.path);
+      if (ok === null) return false;
+      if (!ok) continue;
+    }
+    ed.path = picked.path;
+    if (!ed.nondoc) {
+      ed.kind = kindForName(picked.path);
+      if (ed.kind !== "fdx") ed.fdx = null;
+    }
+    ed.protectedFile = false;
+    rememberAnswer("open", picked.typed);
+    return true;
+  }
+}
+
+/** ^KT: save under a new name and return to the Opening Menu; the original file is unchanged. */
+export async function saveAs(ed: Editor): Promise<boolean> {
+  if (ed.noteHost) return save(ed);
+  if (!(await nameDocument(ed))) return false;
+  ed.doc.modified = true;
+  return save(ed);
 }
 
 /** Save the document (^KS ^KD ^KX). Returns false if it could not be saved. */
 export async function save(ed: Editor): Promise<boolean> {
   const app = ed.app;
+  // A note's window: the note goes back into its document (saved with it).
+  if (ed.noteHost) {
+    commitNote(ed);
+    return true;
+  }
   const fs = app.host.fs;
+  if (!ed.path && !(await nameDocument(ed))) return false;
   if (ed.protectedFile) {
     if (!ed.doc.modified) return true;
     await app.message("That document is protected.");
@@ -194,11 +250,25 @@ export async function writeBlock(ed: Editor) {
   for (;;) {
     const f = await askFile(app, "Write block to which file?", ["Type the name of the file to write the marked block to.", ""], "write");
     if (!f) return;
-    const ok = await confirmOverwrite(app, f.path);
-    if (ok === null) return;
-    if (!ok) continue;
+    // Release 5: an existing file can be replaced or added to.
+    let append = false;
+    if (await app.host.fs.stat(f.path).catch(() => null)) {
+      const r = await app.prompt("File already exists. Overwrite (Y/N) or append (A)?", { single: true, maxLength: 1 });
+      if (r.kind !== "ok") return;
+      const a = r.value.toUpperCase();
+      if (a === "N") continue;
+      if (a !== "Y" && a !== "A") return;
+      append = a === "A";
+    }
     try {
-      const lines = blockLines(ed);
+      let lines = blockLines(ed);
+      if (append) {
+        const old = await app.host.fs.read(f.path);
+        const before = ed.nondoc ? loadNondocument(old, f.path) : (await loadDocument(old, f.path)).lines;
+        const keep = before.filter((l, i) => !(i === before.length - 1 && l.end === "eof" && l.text === ""));
+        if (keep.length) keep[keep.length - 1] = { ...keep[keep.length - 1], end: "hard" };
+        lines = [...keep, ...lines];
+      }
       const data = ed.nondoc
         ? saveNondocument(lines)
         : await saveDocument(lines, kindForName(f.path), { header: null, blobs: ed.blobs, highBitWordEnds: app.settings.highBitWordEnds, title: app.host.fs.basename(f.path) });
@@ -468,9 +538,17 @@ export async function printFromEditor(ed: Editor, askMerge: boolean, thisFile: b
   const app = ed.app;
   let merge = false;
   if (askMerge) {
-    const a = await app.ask("Merge print (Y/N)?");
-    if (a === null) return;
-    merge = a;
+    // Release 5: ^KP asks which; the File pull-down lists them as ^KPP and ^KPM.
+    for (;;) {
+      const r = await app.prompt("Print (P) or merge print (M)?", { single: true, maxLength: 1 });
+      if (r.kind !== "ok") return;
+      const a = r.value.toUpperCase();
+      if (a === "P" || a === "M") {
+        merge = a === "M";
+        break;
+      }
+      app.beep();
+    }
   }
   await printDialog(app, {
     merge,

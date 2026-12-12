@@ -1,37 +1,44 @@
 /**
  * The text of WordStar's menus, 78 columns inside a double-line box.
  * Characters in {braces} are command keys, shown highlighted.
- * Positions follow the screen figures in the WordStar 4 manuals.
+ * Positions follow the screen figures in the WordStar manuals. The Opening
+ * and Edit Menus are WordStar 5's (Release 5 manual, pp. 63-64); the WordStar 5
+ * manual shows no figure of the other classic menus, which it says are
+ * unchanged from Release 4 except for the new commands, so those are
+ * Release 4's with the new commands added.
  */
 
 export const EDIT_MENU = [
-  "    CURSOR      SCROLL        ERASE      OTHER               MENUS",
+  "    CURSOR      SCROLL        DELETE     OTHER               MENUS",
   "{^E} up        {^W} up         {^G} char    {^J} help             {^O} onscreen format",
   "{^X} down      {^Z} down       {^T} word    {^I} tab              {^K} block & save",
-  "{^S} left      {^R} up screen  {^Y} line    {^V} turn insert off  {^P} print controls",
-  "{^D} right     {^C} down      {Del} char    {^B} align paragraph  {^Q} quick functions",
-  "{^A} word left    screen     {^U} unerase {^N} split the line  {Esc} shorthand",
+  "{^S} left      {^R} screen up  {^Y} line    {^V} turn insert off  {^P} print controls",
+  "{^D} right     {^C} screen    {Del} char    {^B} align paragraph  {^Q} quick functions",
+  "{^A} word left    down       {^U} undo    {^N} split the line  {Esc} shorthand",
   "{^F} word right                         {^L} find/replace again",
 ];
 
 export const BLOCK_MENU = [
-  "    SAVE                        BLOCK                          FILE",
-  "{S} save & resume edit    {B} mark begin           {C} copy     {O} copy    {P} print",
-  "{D} save document         {K} mark end             {V} move     {E} rename",
-  "{X} save & exit WordStar  {H} turn display on      {Y} delete   {J} erase",
-  "{Q} quit without saving   {W} write to disk        {M} math     {L} logged drive/dir",
-  "    CURSOR              {N} turn column mode on             {R} insert a document",
-  "{0-9} set/hide marker     {I} turn column replace on          {F} run a DOS command",
+  "    SAVE                     BLOCK                               FILE",
+  "{S} save & resume edit    {B} mark begin              {C} copy    {O} copy   {P} print",
+  "{D} save document         {K} mark end                {V} move    {E} rename {J} delete",
+  "{T} save & name file      {H} turn display on         {Y} delete  {L} change drive/dir",
+  "{X} save & exit WordStar  {N} turn column mode on     {W} write   {R} insert a file",
+  "{Q} abandon changes       {I} turn column replace on  {M} math    {F} run DOS command",
+  "    CURSOR                {Z} sort    {?} word count       WINDOW",
+  "{0-9} set/hide marker     {\"} upper   {'} lower  {.} sentence  {A} copy  {G} move",
 ];
 
 export const ONSCREEN_MENU = [
-  "   MARGINS            TYPING                        DISPLAY",
-  " {L} set left         {W} turn word wrap off          {D} turn print controls off",
-  " {R} set right        {J} turn right justify off      {H} turn hyphen help on",
+  "   MARGINS & TABS     TYPING                        DISPLAY",
+  " {L} left margin      {W} turn word wrap off          {D} turn print controls off",
+  " {R} right margin     {J} turn right justify off      {H} turn hyphen help on",
   " {X} release          {E} enter soft hyphen           {P} turn preview on",
-  " {T} turn ruler off   {G} temporary indent              TABS",
-  " {F} ruler from text  {S} set line spacing            {I} set tab stop",
-  " {O} ruler to text    {C} center line                 {N} clear tab stop",
+  " {T} turn ruler off   {G} temporary indent              OTHER",
+  " {F} ruler from text  {S} line spacing                {N} notes",
+  " {O} ruler to text    {C} center line                 {Z} paragraph number",
+  " {I} tab stops        {A} turn auto-align off         {K} open/switch window",
+  "                                                      {M} size current window",
 ];
 
 export const QUICK_MENU = [
@@ -48,21 +55,23 @@ export const PRINT_MENU = [
   "          BEGIN & END                              OTHER",
   " {B} bold          {X} strikeout          {H} overprint char    {O} binding space",
   " {S} underline     {D} double strike      {↵} overprint line    {C} print pause",
-  " {V} subscript     {Y} italics/color      {F} phantom space     {I} column tab",
+  " {V} subscript     {Y} italics            {F} phantom space     {I} column tab",
   " {T} superscript   {K} indexing           {G} phantom rubout    {@} fixed position",
   "                               {Q W E R} custom             {N} normal pitch",
   "                                      {L} form feed         {A} alternate pitch",
+  "                    {.} dot leader     {0} extended character",
 ];
 
 export const OPENING_MENU = [
-  "      {D} open a document                    {L} change logged drive/directory",
-  "      {N} open a nondocument                 {C} protect a file",
-  "      {P} print a file                       {E} rename a file",
-  "      {M} merge print a file                 {O} copy a file",
-  "      {I} index a document                   {Y} delete a file",
-  "      {T} table of contents                  {F} turn directory off",
-  "      {X} exit WordStar                    {Esc} shorthand",
-  "      {J} help                               {R} run a DOS command",
-  "      {S} settings (not in WordStar 4)",
+  "      {D} open a document                    {L} change drive/directory",
+  "      {S} speed write (new file)             {C} protect/unprotect a file",
+  "      {N} open a nondocument                 {E} rename a file",
+  "      {P} print a file                       {O} copy a file",
+  "      {M} merge print a file                 {Y} delete a file",
+  "      {I} index a document                   {F} turn directory off",
+  "      {T} table of contents                {Esc} shorthand",
+  "      {X} exit WordStar                      {R} run a DOS command",
+  "      {J} help                               {A} additional",
+  "      {W} settings",
 ];
 

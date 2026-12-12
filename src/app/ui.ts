@@ -31,10 +31,11 @@ export function centerPad(cols: number, width = 80): number {
 }
 
 /** Draw a full-width double-line box with a title; rows are 78-column rich strings. Returns rows used. */
-export function drawBox(fb: Framebuffer, row: number, title: string, rows: string[]): number {
+export function drawBox(fb: Framebuffer, row: number, title: string, rows: string[], titleCol?: number): number {
   const w = fb.cols;
   const t = spacedTitle(title);
-  const left = Math.floor((w - t.length) / 2);
+  // Centred, unless the screen figure puts it elsewhere (titleCol: column of its first letter).
+  const left = titleCol !== undefined ? titleCol - 1 + centerPad(w) : Math.floor((w - t.length) / 2);
   fb.set(row, 0, 0xc9, F_BORDER);
   fb.fill(row, 1, w - 2, 0xcd, F_BORDER);
   fb.set(row, w - 1, 0xbb, F_BORDER);
@@ -125,6 +126,9 @@ export function formatFree(bytes: number | null): string {
 }
 
 /** The file directory shown at the Opening Menu and under filename prompts. */
+/** WordStar 5's directory cell: an 8.3 name, a space and a size, before the bar. */
+const MIN_CELL = 17;
+
 export class Directory {
   entries: DirEntry[] = [];
   dir = "";
@@ -132,6 +136,8 @@ export class Directory {
   scroll = 0;
   /** Index of the highlighted entry when the cursor is in the directory, else -1. */
   selected = -1;
+  /** Entries per row in the last draw, so cursor moves match the screen's width. */
+  drawnPerRow = 4;
   spec = "*";
   error = "";
 
@@ -170,13 +176,40 @@ export class Directory {
     this.selected = -1;
   }
 
-  perRow(cols: number) {
-    return Math.max(1, Math.floor(cols / 20));
+  /** A cell's text width: the name, a space, and the size. */
+  private cellWidth(e: DirEntry) {
+    return this.display(e).length + (e.isDir ? 0 : 1 + formatSize(e.size).length);
   }
 
-  /** Draw the heading and as many entry rows as fit in `maxRows` (heading included). */
+  /**
+   * How many entries go on a row and how wide each column is. Entries run
+   * across the rows, as WordStar's do; each column is as wide as its longest
+   * name (17 at least, WordStar 5's cell), with a 3-column bar between
+   * columns. Names are shown whole unless one is wider than the screen.
+   */
+  layout(cols: number): { per: number; widths: number[] } {
+    const cells = this.entries.map((e) => Math.min(cols, Math.max(MIN_CELL, this.cellWidth(e))));
+    for (let per = Math.max(1, Math.min(cells.length, Math.floor((cols + 3) / (MIN_CELL + 3)))); per > 1; per--) {
+      const widths = new Array<number>(per).fill(MIN_CELL);
+      cells.forEach((w, i) => (widths[i % per] = Math.max(widths[i % per], w)));
+      if (widths.reduce((a, b) => a + b, 0) + 3 * (per - 1) <= cols) return { per, widths };
+    }
+    return { per: 1, widths: [Math.min(cols, Math.max(MIN_CELL, ...cells))] };
+  }
+
+  perRow(cols: number) {
+    return this.layout(cols).per;
+  }
+
+  /**
+   * Draw the heading and as many entry rows as fit in `maxRows` (heading
+   * included). WordStar 5's layout (manual p. 63): a reverse-video heading,
+   * then 20-column cells of name (12) and size (right-aligned to the 17th
+   * column), with a reverse-video bar between the columns.
+   */
   draw(fb: Framebuffer, row: number, maxRows: number) {
-    const per = this.perRow(fb.cols);
+    const { per, widths } = this.layout(fb.cols);
+    this.drawnPerRow = per;
     const totalRows = Math.ceil(this.entries.length / per);
     const visible = Math.max(0, maxRows - 1);
     if (this.selected >= 0) {
@@ -185,30 +218,30 @@ export class Directory {
       if (r >= this.scroll + visible) this.scroll = r - visible + 1;
     }
     this.scroll = Math.max(0, Math.min(this.scroll, Math.max(0, totalRows - visible)));
-    fb.fill(row, 0, fb.cols, 32, 0);
-    let c = fb.text(row, 0, "DIRECTORY", F_BRIGHT);
-    c = fb.text(row, 12, this.host.fs.label(this.dir), F_BRIGHT);
-    c = fb.text(row, c + 2, formatFree(this.free), F_BRIGHT);
-    if (totalRows > visible) {
-      c = fb.rich(row, Math.max(c + 3, 36), "{^W} scroll up   {^Z} scroll down", 0, F_BRIGHT);
-    }
-    if (this.error) fb.text(row, c + 3, this.error);
+    fb.fill(row, 0, fb.cols, 32, F_REVERSE);
+    let c = fb.text(row, 0, "DIRECTORY", F_REVERSE);
+    c = fb.text(row, 12, this.host.fs.label(this.dir), F_REVERSE);
+    c = fb.text(row, c + 2, formatFree(this.free), F_REVERSE);
+    c = fb.text(row, Math.max(c + 3, 38), "^W scroll up   ^Z scroll down", F_REVERSE);
+    if (this.error) fb.text(row, c + 3, this.error, F_REVERSE);
     for (let r = 0; r < visible; r++) {
       const y = row + 1 + r;
       fb.fill(y, 0, fb.cols, 32, 0);
-      for (let k = 0; k < per; k++) {
+      for (let k = 0, x = 0; k < per; x += widths[k] + 3, k++) {
         const idx = (this.scroll + r) * per + k;
         const e = this.entries[idx];
         if (!e) break;
-        const x = k * 20;
-        const size = e.isDir ? "" : formatSize(e.size);
-        fb.text(y, x + 4 - size.length, size);
-        // 20-column cells: size (4), blank, name (up to 14), blank. Longer names end in "~".
+        const w = widths[k];
+        // Only a name too long for the whole screen is cut short, with "~".
         let name = this.display(e);
-        if (name.length > 14) name = name.slice(0, 13) + "~";
-        fb.text(y, x + 5, name, idx === this.selected ? F_REVERSE : 0);
-        fb.setHot(y, x, 19, "file:" + (e.isDir ? e.name + "\\" : e.name));
-        if (idx === this.selected) fb.setCursor(y, x + 5);
+        const size = e.isDir ? "" : formatSize(e.size);
+        const room = w - (size ? size.length + 1 : 0);
+        if (name.length > room) name = name.slice(0, Math.max(0, room - 1)) + "~";
+        fb.text(y, x, name, idx === this.selected ? F_REVERSE : 0);
+        fb.text(y, x + w - size.length, size);
+        if (k < per - 1) fb.set(y, x + w + 1, 32, F_REVERSE);
+        fb.setHot(y, x, w + 1, "file:" + (e.isDir ? e.name + "\\" : e.name));
+        if (idx === this.selected) fb.setCursor(y, x);
       }
     }
   }
@@ -233,14 +266,19 @@ function specToRegex(spec: string): RegExp {
   return new RegExp(`^(?:${res.join("|")})$`, "i");
 }
 
-export type PromptResult = { kind: "ok"; value: string } | { kind: "esc"; value: string } | { kind: "cancel" };
+export type PromptResult =
+  | { kind: "ok"; value: string }
+  | { kind: "esc"; value: string }
+  | { kind: "cancel" }
+  /** One of PromptOptions.exitKeys ended the prompt (dialog boxes). */
+  | { kind: "key"; key: string; value: string };
 
 export interface PromptOptions {
   initial?: string;
   /** Key under which the previous answer is remembered (for ^R). */
   recall?: string;
   maxLength?: number;
-  /** Esc ends the prompt (e.g. "use cursor column", "skip remaining options"). */
+  /** F10 ends the prompt with its own meaning (e.g. "use cursor column", "skip remaining options"). */
   allowEsc?: boolean;
   /** Directory the user can move into with ^X to pick a file. */
   directory?: Directory | null;
@@ -248,6 +286,14 @@ export interface PromptOptions {
   controls?: boolean;
   /** Return as soon as a single character has been typed (no Enter needed). */
   single?: boolean;
+  /** Keys that end the prompt as { kind: "key" } (dialog boxes: Tab, F10...). */
+  exitKeys?: string[];
+  /** Accept a typed character (possibly changed), or refuse it with null. */
+  filter?: (ch: string) => string | null;
+  /** A one-character field: typing replaces the answer. */
+  replaceOne?: boolean;
+  /** Dialog fields: the first character typed replaces the whole answer (^R brings it back). */
+  replaceFirst?: boolean;
 }
 
 /** An editable prompt answer, drawn by its panel. */
@@ -323,12 +369,14 @@ export function recalled(key: string): string | undefined {
 }
 
 /**
- * Edit a field with WordStar's prompt keys until Enter, Esc (if allowed) or
- * ^U. Keys: ^S/^D move, ^A/^F word, ^H/Backspace erase left, ^G/Del erase,
+ * Edit a field with WordStar's prompt keys until Enter, F10, or Esc / ^U
+ * (cancel). Keys: ^S/^D move, ^A/^F word, ^H/Backspace erase left, ^G/Del erase,
  * ^Y erase all, ^R restore the previous answer, ^X move to the directory.
  */
 export async function editField(input: Input, field: Field, opts: PromptOptions, beeper: Beeper): Promise<PromptResult> {
   const max = opts.maxLength ?? 79;
+  const original = field.value;
+  let fresh = !!opts.replaceFirst;
   const insert = (s: string) => {
     if (field.value.length + s.length > max) {
       beeper.beep();
@@ -344,6 +392,7 @@ export async function editField(input: Input, field: Field, opts: PromptOptions,
       if (opts.recall) rememberAnswer(opts.recall, field.value);
       return { kind: "ok", value: field.value };
     }
+    if (opts.exitKeys?.includes(k)) return { kind: "key", key: k, value: field.value };
     if (k === "^U") return { kind: "cancel" };
     if (k === "PickFile" && key.text !== undefined) {
       // A file tapped in the directory.
@@ -353,14 +402,14 @@ export async function editField(input: Input, field: Field, opts: PromptOptions,
       return { kind: "ok", value: key.text };
     }
     if (k === "Tap") continue;
-    if (k === "Esc") {
-      if (opts.allowEsc) {
-        if (opts.recall && field.value) rememberAnswer(opts.recall, field.value);
-        return { kind: "esc", value: field.value };
-      }
-      beeper.beep();
-      continue;
+    // WordStar 5: Esc backs out of a prompt (as ^U does); F10 accepts, and where a
+    // prompt offers it, takes the defaults for the rest (Release 4 used Esc for that).
+    if (k === "Esc") return { kind: "cancel" };
+    if (k === "F10") {
+      if (opts.recall && field.value) rememberAnswer(opts.recall, field.value);
+      return { kind: opts.allowEsc ? "esc" : "ok", value: field.value };
     }
+    if (k.length !== 1) fresh = false; // moved or edited: typing inserts from now on
     if (k === "^S") field.cursor = Math.max(0, field.cursor - 1);
     else if (k === "^D") field.cursor = Math.min(field.value.length, field.cursor + 1);
     else if (k === "^A") {
@@ -383,6 +432,10 @@ export async function editField(input: Input, field: Field, opts: PromptOptions,
     } else if (k === "^Y") {
       field.value = "";
       field.cursor = 0;
+    } else if (k === "^R" && opts.replaceFirst && field.value !== original) {
+      // A dialog field: ^R first restores the answer it had, then the previous one given.
+      field.value = original;
+      field.cursor = original.length;
     } else if (k === "^R") {
       const r = opts.recall ? recalled(opts.recall) : undefined;
       if (r !== undefined) {
@@ -410,7 +463,22 @@ export async function editField(input: Input, field: Field, opts: PromptOptions,
     } else if (k === "^N" && opts.controls) {
       insert("\n"); // a carriage return in a find/replace string
     } else if (k.length === 1) {
-      insert(k);
+      const ch = opts.filter ? opts.filter(k) : k;
+      if (ch === null) {
+        beeper.beep();
+        continue;
+      }
+      if (opts.replaceOne) {
+        field.value = ch;
+        field.cursor = 0;
+        continue;
+      }
+      if (fresh) {
+        field.value = "";
+        field.cursor = 0;
+      }
+      fresh = false;
+      insert(ch);
       if (opts.single) return { kind: "ok", value: field.value };
     } else if (k === "^I") insert(" ");
     else beeper.beep();
@@ -423,7 +491,7 @@ async function pickFromDirectory(input: Input, dir: Directory, field: Field, bee
   field.active = false;
   try {
     for (;;) {
-      const per = Math.max(1, dir.perRow(80));
+      const per = dir.drawnPerRow;
       const k = (await input.next()).k;
       const n = dir.entries.length;
       if (k === "^M") {

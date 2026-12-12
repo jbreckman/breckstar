@@ -4,5 +4,7 @@ dist-electron/
 release/
 *.log
 .DS_Store
-# The WordStar 4 manual is MicroPro's copyrighted document: kept locally, not committed.
+# Copyrighted manuals (MicroPro, Houghton Mifflin): kept locally, not committed.
 manual.pdf
+Wordstar_Professional_Release_5.0_1988.pdf
+manual-ws5-whats-new.pdf

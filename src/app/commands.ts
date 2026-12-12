@@ -1,10 +1,12 @@
 /**
  * Editing commands: the control keys and the ^K, ^O, ^P and ^Q groups.
  */
-import { comparePos, Pos, SEP_HARD, SOFT_SPACE, splitFlat } from "../core/doc";
+import { ACTIVE_HYPHEN, comparePos, Pos, SEP_HARD, SOFT_SPACE, splitFlat } from "../core/doc";
 import { centerLine } from "../core/align";
-import { cloneFormat, defaultFormat, DEFAULT_TABS, parseRulerLine, rulerLineText } from "../core/format";
+import { cloneFormat, defaultFormat, DEFAULT_TABS, nextTab, parseRulerLine, rulerLineText } from "../core/format";
 import { printColumns } from "../core/measure";
+import { CP437_GLYPH, cp437ToUnicode } from "../core/cp437";
+import { BoxPanel } from "./ui";
 import { blockTotal, formatDollars, formatResult } from "../core/mathexpr";
 import type { Editor } from "./editor";
 import { Interrupt } from "./input";
@@ -16,6 +18,8 @@ import { spellCheck } from "./spell";
 import { shorthand } from "./shorthand";
 import { mathMenu } from "./mathmenu";
 import { editHelp } from "./help";
+import { notesCommand, paragraphNumber } from "./notes";
+import { marginsDialog } from "./margins";
 
 export async function command(ed: Editor, key: Key): Promise<void> {
   const app = ed.app;
@@ -179,9 +183,21 @@ async function blockCommand(ed: Editor, key: Key) {
       return;
     case "M":
       return blockMath(ed);
+    case "A":
+    case "G":
+      return blockFromOtherWindow(ed, L === "G");
     case '"':
     case "'":
       return caseBlock(ed, L === '"');
+    case ".":
+      return sentenceCase(ed);
+    case "?":
+      return wordCount(ed);
+    case "Z":
+      return sortBlock(ed);
+    case "T":
+      if (await files.saveAs(ed)) ed.ended = "opening";
+      return;
     case "S":
       await files.save(ed);
       return;
@@ -193,7 +209,7 @@ async function blockCommand(ed: Editor, key: Key) {
       return;
     case "Q":
       if (ed.doc.modified && !ed.readOnly) {
-        const a = await app.ask("Modifications have just been made. Are you sure you want to abandon them (Y/N)?");
+        const a = await app.ask("Changes have been made. Abandon anyway (Y/N)?");
         if (a !== true) return;
       }
       ed.ended = "opening";
@@ -311,10 +327,127 @@ async function copyBlock(ed: Editor, move: boolean) {
     ed.blockK.setTo(end);
     ed.cursor = ins;
   } else {
-    const end = doc.insert(at, text);
+    const end = doc.insert(at, ed.adoptText(text, ed));
     void end;
     ed.cursor = at;
   }
+}
+
+/**
+ * ^KA / ^KG: copy or move the block marked in the other window to the
+ * cursor. The copy becomes this window's block.
+ */
+async function blockFromOtherWindow(ed: Editor, move: boolean) {
+  const app = ed.app;
+  const other = app.windows?.other(ed);
+  if (!other) {
+    await app.message("No second window.");
+    return;
+  }
+  if (await ed.refuseIfProtected()) return;
+  if (move && (await other.refuseIfProtected())) return;
+  if (!(await checkBlock(other))) return;
+  const at = { ...ed.cursor };
+  if (other.columnMode) {
+    const rows = columnText(other);
+    if (move) {
+      for (const r of columnRanges(other).reverse()) other.doc.delete({ line: r.line, col: r.a }, { line: r.line, col: r.b });
+      other.blockB.setTo(null);
+      other.blockK.setTo(null);
+    }
+    pasteColumn(ed, rows, at.line, ed.displayColOf(at));
+    ed.cursor = at;
+    return;
+  }
+  const text = ed.adoptText(other.blockText(), other);
+  if (move) {
+    other.doc.delete({ line: other.blockB.line, col: other.blockB.col }, { line: other.blockK.line, col: other.blockK.col });
+    other.blockB.setTo(null);
+    other.blockK.setTo(null);
+  }
+  const end = ed.doc.insert(at, text);
+  ed.blockB.setTo(at);
+  ed.blockK.setTo(end);
+  ed.blockHidden = false;
+  ed.cursor = at;
+}
+
+/** ^OK: open a window on a second file, or move the cursor to the other window. */
+async function openOrSwitchWindow(ed: Editor) {
+  const app = ed.app;
+  const w = app.windows;
+  if (!w) return void app.beep();
+  if (!w.split) {
+    const second = await files.openDocument(app, false);
+    if (!second) return;
+    w.eds.push(second);
+  }
+  // The session loop moves the cursor to the other window.
+  ed.ended = "switch";
+}
+
+/** ^OM: the number of lines in this window, its ruler line included; 0 = the whole screen. */
+async function sizeWindow(ed: Editor) {
+  const app = ed.app;
+  const w = app.windows;
+  if (!w?.split) {
+    await app.message("No second window.");
+    return;
+  }
+  const r = await app.prompt("Number of lines for this window (0 = full screen)?", { recall: "window-size" });
+  if (r.kind !== "ok") return;
+  const v = r.value.trim();
+  if (!/^\d+$/.test(v)) return void app.beep();
+  const n = Number(v);
+  w.size = { which: w.eds.indexOf(ed), n };
+}
+
+/** ^P.: periods from the cursor to the next tab stop (tables of contents). */
+async function dotLeader(ed: Editor) {
+  if (await ed.refuseIfProtected()) return;
+  const t = ed.doc.text(ed.cursor.line);
+  const cur = printColumns(t)[ed.cursor.col] + 1;
+  const stop = nextTab(ed.format(), cur);
+  if (!stop || stop.col <= cur) return void ed.app.beep();
+  ed.cursor = ed.doc.insert(ed.cursor, ".".repeat(stop.col - cur));
+}
+
+/** ^P0: the extended character menu; type a code (0-255) to put that character in. */
+async function extendedCharacter(ed: Editor) {
+  const app = ed.app;
+  if (await ed.refuseIfProtected()) return;
+  const rows: string[] = [];
+  // 128-255 in 8 columns of 16, then the pictures 0-31 that print (such as 20 ¶ and 21 §).
+  for (let r = 0; r < 16; r++) {
+    let s = " ";
+    for (let c = 0; c < 8; c++) {
+      const code = 128 + c * 16 + r;
+      s += `{${String(code).padStart(3)}} ${escapeRich(cp437ToUnicode(code))}   `;
+    }
+    rows.push(s.trimEnd());
+  }
+  let low = " ";
+  let width = 1;
+  for (let code = 1; code < 32; code++) {
+    if (code === 9 || code === 10 || code === 13 || code === 26) continue;
+    const plain = `${code} ${CP437_GLYPH[code]}  `;
+    if (width + plain.length > 76) {
+      rows.push(low.trimEnd());
+      low = " ";
+      width = 1;
+    }
+    low += `{${code}} ${escapeRich(CP437_GLYPH[code])}  `;
+    width += plain.length;
+  }
+  rows.push(low.trimEnd());
+  const panel = new BoxPanel("EXTENDED CHARACTERS", () => rows);
+  const r = await app.prompt("Character code?", { maxLength: 3, recall: "ext-char", above: panel });
+  if (r.kind !== "ok") return;
+  const v = r.value.trim();
+  const code = Number(v);
+  if (!/^\d{1,3}$/.test(v) || code < 1 || code > 255 || code === 26) return void app.beep();
+  const ch = code < 32 ? CP437_GLYPH[code] : cp437ToUnicode(code);
+  await ed.typeChar(ch);
 }
 
 /** Where a position after [b, k) ends up once that range is deleted. */
@@ -405,6 +538,113 @@ async function caseBlock(ed: Editor, upper: boolean) {
   }
 }
 
+/** ^K.: sentence case: lower case except the first letter of each sentence, and I on its own. */
+async function sentenceCase(ed: Editor) {
+  if (await ed.refuseIfProtected()) return;
+  if (!(await checkBlock(ed))) return;
+  const doc = ed.doc;
+  let start = true; // the block starts a sentence
+  let afterStop = false; // a . ? or ! has been passed; a space then starts a sentence
+  const conv = (t: string) => {
+    let out = "";
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (/\p{L}/u.test(ch)) {
+        const alone = (ch === "i" || ch === "I") && !/\p{L}/u.test(t[i - 1] ?? "") && !/\p{L}/u.test(t[i + 1] ?? "");
+        out += start || alone ? ch.toUpperCase() : ch.toLowerCase();
+        start = false;
+        afterStop = false;
+        continue;
+      }
+      out += ch;
+      if (ch === "." || ch === "?" || ch === "!") afterStop = true;
+      else if (afterStop && (ch === " " || ch === SOFT_SPACE)) start = true;
+      else if (!/["')\]]/.test(ch)) afterStop = false;
+    }
+    return out;
+  };
+  for (const r of ed.columnMode ? columnRanges(ed) : blockRanges(ed)) {
+    const t = doc.text(r.line);
+    doc.setLineText(r.line, t.slice(0, r.a) + conv(t.slice(r.a, r.b)) + t.slice(r.b));
+    // A line end inside a sentence-ending run (". <line end>") starts the next sentence.
+    if (afterStop) start = true;
+  }
+}
+
+/** The parts of each line inside the (regular) block. */
+function blockRanges(ed: Editor): { line: number; a: number; b: number }[] {
+  const out: { line: number; a: number; b: number }[] = [];
+  for (let l = ed.blockB.line; l <= ed.blockK.line; l++) {
+    const t = ed.doc.text(l);
+    out.push({ line: l, a: l === ed.blockB.line ? ed.blockB.col : 0, b: l === ed.blockK.line ? ed.blockK.col : t.length });
+  }
+  return out;
+}
+
+/** ^K?: count the words and characters in the block, or in the whole file if no block is marked. */
+async function wordCount(ed: Editor) {
+  const app = ed.app;
+  const doc = ed.doc;
+  const marked = ed.blockB.set && ed.blockK.set && !ed.blockHidden && comparePos(ed.blockB, ed.blockK) < 0;
+  const ranges = marked
+    ? ed.columnMode
+      ? columnRanges(ed)
+      : blockRanges(ed)
+    : Array.from({ length: doc.lineCount }, (_, line) => ({ line, a: 0, b: doc.text(line).length }));
+  let words = 0;
+  let chars = 0;
+  let inWord = false;
+  for (const r of ranges) {
+    const t = doc.text(r.line);
+    if (!ed.nondoc && t.startsWith(".")) continue; // dot commands aren't text
+    for (let i = r.a; i < r.b; i++) {
+      const ch = t[i];
+      const code = ch.charCodeAt(0);
+      if (ch === ACTIVE_HYPHEN && i === t.length - 1) continue; // a word hyphenated across the line end
+      if (code < 0x20 || ch === SOFT_SPACE) continue; // print controls and formatting
+      chars++;
+      const blank = ch === " ";
+      if (!blank && !inWord) words++;
+      inWord = !blank;
+    }
+    // A line end separates words, except after a word hyphenated at the end of the line.
+    if (!(r.b === t.length && t.endsWith(ACTIVE_HYPHEN))) inWord = false;
+  }
+  await app.message([`${marked ? "Block" : "File"}: ${words.toLocaleString("en-US")} words, ${chars.toLocaleString("en-US")} characters.`]);
+}
+
+/** WordStar's sort order: spaces, then symbols, then numbers, then letters (case ignored). */
+export function sortKey(s: string): string {
+  let k = "";
+  for (const ch of s.split(SOFT_SPACE).join(" ")) {
+    const c = ch.toUpperCase();
+    const rank = c === " " ? 0 : /[0-9]/.test(c) ? 2 : /\p{L}/u.test(c) ? 3 : 1;
+    k += String.fromCharCode(0x21 + rank) + c;
+  }
+  return k;
+}
+
+/** ^KZ: sort the lines of the block, ascending or descending, by the whole line or the column block. */
+async function sortBlock(ed: Editor) {
+  if (await ed.refuseIfProtected()) return;
+  if (!(await checkBlock(ed))) return;
+  const app = ed.app;
+  const r = await app.prompt("Sort ascending or descending (A/D)?", { single: true, maxLength: 1, before: [] });
+  if (r.kind !== "ok") return;
+  const dir = r.value.toUpperCase();
+  if (dir !== "A" && dir !== "D") return;
+  const doc = ed.doc;
+  const first = ed.blockB.line;
+  // A block ending at the start of a line doesn't include that line.
+  const last = !ed.columnMode && ed.blockK.col === 0 && ed.blockK.line > first ? ed.blockK.line - 1 : ed.blockK.line;
+  const keyOf = new Map<number, string>();
+  if (ed.columnMode) for (const c of columnRanges(ed)) keyOf.set(c.line, doc.text(c.line).slice(c.a, c.b));
+  const rows: { text: string; key: string; i: number }[] = [];
+  for (let l = first; l <= last; l++) rows.push({ text: doc.text(l), key: sortKey(keyOf.get(l) ?? doc.text(l)), i: l });
+  rows.sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : x.i - y.i) * (dir === "D" && x.key !== y.key ? -1 : 1));
+  rows.forEach((row, n) => doc.setLineText(first + n, row.text));
+}
+
 // ------------------------------------------------------------------ ^O
 
 async function onscreenCommand(ed: Editor, key: Key) {
@@ -416,26 +656,14 @@ async function onscreenCommand(ed: Editor, key: Key) {
   const bump = () => ed.fmtVersion++;
   switch (L) {
     case "L":
-    case "R": {
-      const cur = L === "L" ? f.left : f.right;
-      const col = await askColumn(ed, `${L === "L" ? "Left" : "Right"} margin column (currently ${cur})?`, L === "L" ? "margin-l" : "margin-r");
-      if (col === null) return;
-      if (L === "L") {
-        if (col >= f.right) return void (await app.message("Can't set the left margin at or to the right of the right margin."));
-        ed.fmt.setOverride("left", { left: col }, line);
-      } else {
-        if (col <= f.left) return void (await app.message("Can't set the left margin at or to the right of the right margin."));
-        ed.fmt.setOverride("right", { right: col }, line);
-      }
-      bump();
-      return;
-    }
+    case "R":
+      // Release 5: the Margins & Tabs dialog box.
+      return marginsDialog(ed, L === "L" ? "left" : "right");
     case "X":
       ed.marginRelease = !ed.marginRelease;
       return;
     case "I":
-    case "N":
-      return tabCommand(ed, L === "I");
+      return marginsDialog(ed, "tabs");
     case "G": {
       // Temporary indent: one tab stop to the right of the current (temporary) left margin.
       const from = ed.tempIndent || f.left;
@@ -457,21 +685,30 @@ async function onscreenCommand(ed: Editor, key: Key) {
     case "T":
       ed.ruler = !ed.ruler;
       return;
-    case "S": {
-      const r = await app.prompt(`Line spacing (1-9, currently ${f.spacing})?`, { recall: "spacing", maxLength: 2, before: [] });
-      if (r.kind !== "ok") return;
-      const n = Number(r.value.trim());
-      if (!Number.isInteger(n) || n < 1 || n > 9) return void (await app.message("Spacing can only be from 1 through 9."));
-      ed.fmt.setOverride("spacing", { spacing: n }, line);
-      bump();
-      return;
-    }
+    case "S":
+      return marginsDialog(ed, "spacing");
     case "C":
       if (await ed.refuseIfProtected()) return;
       {
         const map = centerLine(ed.doc, line, f);
         ed.cursor = { line, col: map(ed.cursor.col) };
       }
+      return;
+    case "K":
+      return openOrSwitchWindow(ed);
+    case "N": {
+      // Release 5: ^ON is the Notes Menu (tabs are cleared with ^OI).
+      const s = await ed.prefix("ON");
+      if (s) await notesCommand(ed, letterOf(s));
+      return;
+    }
+    case "Z":
+      return paragraphNumber(ed);
+    case "M":
+      return sizeWindow(ed);
+    case "A":
+      // WordStar 5: auto-align off (or on again) for this editing session.
+      ed.setAutoAlign(!ed.autoAlign);
       return;
     case "W":
       ed.wordWrap = !ed.wordWrap;
@@ -507,66 +744,7 @@ async function onscreenCommand(ed: Editor, key: Key) {
   }
 }
 
-/** Ask for a column number; Esc = the cursor column. */
-async function askColumn(ed: Editor, question: string, recall: string): Promise<number | null> {
-  const app = ed.app;
-  const curCol = printColumns(ed.doc.text(ed.cursor.line))[ed.cursor.col] + 1;
-  for (;;) {
-    const r = await app.prompt(question, {
-      recall,
-      allowEsc: true,
-      maxLength: 5,
-      before: ["Type the column number, or press {Esc} to use the cursor column."],
-    });
-    if (r.kind === "cancel") return null;
-    if (r.kind === "esc" && !r.value.trim()) return curCol;
-    const n = Number(r.value.trim());
-    if (Number.isInteger(n) && n >= 1 && n <= 255) return n;
-    await app.message("Type a number from 1 to 255, or press Esc.");
-  }
-}
 
-async function tabCommand(ed: Editor, set: boolean) {
-  const app = ed.app;
-  const f = ed.format();
-  const line = ed.cursor.line;
-  const curCol = printColumns(ed.doc.text(line))[ed.cursor.col] + 1;
-  const list = `Tabs: ${f.tabs.join(" ") || "none"}${f.decimalTabs.length ? "   Decimal tabs: " + f.decimalTabs.map((c) => "#" + c).join(" ") : ""}`;
-  const before = set
-    ? ["Type the column number of the tab or press {Esc} to use the cursor column.", "To set a decimal tab stop, press {#} before typing the column number or pressing {Esc}.", list]
-    : [
-        "Type the column number of the tab to clear, press {Esc} for the tab at the cursor column,",
-        "or {A} to clear all tabs. For a decimal tab, press {#} first.",
-        list,
-      ];
-  const r = await app.prompt(set ? "Set tab at column?" : "Clear tab at column?", { recall: set ? "tab-set" : "tab-clear", allowEsc: true, maxLength: 5, before });
-  if (r.kind === "cancel") return;
-  let v = r.value.trim();
-  const decimal = v.startsWith("#");
-  if (decimal) v = v.slice(1).trim();
-  const tabs = [...f.tabs];
-  const dtabs = [...f.decimalTabs];
-  if (!set && v.toUpperCase() === "A") {
-    ed.fmt.setOverride("tabs", { tabs: [], decimalTabs: [] }, line);
-    ed.fmtVersion++;
-    return;
-  }
-  const col = r.kind === "esc" && !v ? curCol : Number(v);
-  if (!Number.isInteger(col) || col < 2 || col > 254) return void (await app.message("Only numbers from 2 through 254 are valid."));
-  if (set) {
-    if (tabs.length + dtabs.length >= 32) return void (await app.message("You've exceeded the maximum number of tabs. Clear a tab first."));
-    const arr = decimal ? dtabs : tabs;
-    if (!arr.includes(col)) arr.push(col);
-    arr.sort((a, b) => a - b);
-  } else {
-    const arr = decimal ? dtabs : tabs;
-    const i = arr.indexOf(col);
-    if (i < 0) return void (await app.message("Could not find that tab."));
-    arr.splice(i, 1);
-  }
-  ed.fmt.setOverride("tabs", { tabs, decimalTabs: dtabs }, line);
-  ed.fmtVersion++;
-}
 
 async function rulerFromText(ed: Editor) {
   const app = ed.app;
@@ -644,6 +822,9 @@ async function printControl(ed: Editor, key: Key) {
   else if (key.k === "Esc") L = "[";
   else L = keyLetter(key.k);
   app.cmd = "P" + (L.length === 1 ? L : "");
+  // Release 5: ^P. dot leader, ^P0 extended characters.
+  if (key.k === ".") return dotLeader(ed);
+  if (key.k === "0") return extendedCharacter(ed);
   if (!/^[A-Z@\[\\\]6-]$/.test(L)) {
     app.beep();
     return;
@@ -848,19 +1029,25 @@ async function gotoPage(ed: Editor) {
   const app = ed.app;
   const r = await app.prompt(ed.nondoc ? "Go to line number?" : "Go to page number?", { recall: ed.nondoc ? "goto-line" : "goto-page", maxLength: 6, before: [] });
   if (r.kind !== "ok") return;
-  const n = Number(r.value.trim());
-  if (!Number.isInteger(n) || n < 1) return void app.beep();
+  // WordStar 5: +n or -n moves forward or back n pages (lines); a bare + or - moves one.
+  const m = /^([+-]?)\s*(\d*)$/.exec(r.value.trim());
+  if (!m || (!m[1] && !m[2])) return void app.beep();
+  const pag = ed.nondoc ? null : ed.pagination();
+  const here = ed.nondoc ? ed.cursor.line + 1 : pag!.page[ed.cursor.line];
+  const amount = m[2] ? Number(m[2]) : 1;
+  const n = m[1] === "+" ? here + amount : m[1] === "-" ? here - amount : amount;
+  if (!Number.isInteger(n)) return void app.beep();
   ed.markPrev();
   if (ed.nondoc) {
-    ed.cursor = { line: Math.min(n, ed.doc.lineCount) - 1, col: 0 };
+    ed.cursor = { line: Math.max(1, Math.min(n, ed.doc.lineCount)) - 1, col: 0 };
     return;
   }
-  const pag = ed.pagination();
-  const curPage = pag.page[ed.cursor.line];
+  const curPage = here;
+  const page = pag!.page;
   if (n >= curPage) {
     // Forward: the first line of the page.
     for (let l = 0; l < ed.doc.lineCount; l++) {
-      if (pag.page[l] >= n) {
+      if (page[l] >= n) {
         ed.cursor = { line: l, col: 0 };
         return;
       }
@@ -869,7 +1056,7 @@ async function gotoPage(ed: Editor) {
   } else {
     // Backward: the last line of the page.
     for (let l = ed.doc.lineCount - 1; l >= 0; l--) {
-      if (pag.page[l] <= n) {
+      if (page[l] <= n) {
         ed.cursor = { line: l, col: 0 };
         return;
       }

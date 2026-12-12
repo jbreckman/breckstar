@@ -19,6 +19,8 @@ export interface CellOptions {
   softEnd: boolean;
   /** .UL on: underline the spaces between words. */
   underlineSpaces: boolean;
+  /** What a WordStar 5 sequence (note reference, paragraph number) prints. */
+  embedded?: (ch: string, attr: number) => PCell[] | null;
 }
 
 /** Print-attribute state carried from line to line. */
@@ -58,7 +60,9 @@ export function textToCells(text: string, state: AttrState, o: CellOptions): PCe
       const t = toggleAttr(c);
       if (t) state.attr ^= t;
     } else if (isBlob(c)) {
-      /* WS5 blob: prints nothing */
+      // WS5 sequence: a note's reference or a paragraph number; others print nothing.
+      const add = o.embedded?.(ch, state.attr);
+      if (add) for (const a of add) cells.push(a);
     } else put(ch);
   }
   // WordStar underlines words, not the gaps between them (unless .UL on);

@@ -17,7 +17,10 @@ import {
   SOFT_HYPHEN,
   SOFT_SPACE,
 } from "../core/doc";
-import { alignParagraph, HyphenRequest, paragraphRange, wrapAtCursor } from "../core/align";
+import { alignParagraph, HyphenRequest, paragraphRange, paragraphStart, wrapAtCursor } from "../core/align";
+import { decodeEmbedded, encodeNote, encodeParaNumber, noteText, numberNotes, type Embedded } from "../core/notes";
+import { paraNumberLevels, paraNumbers } from "../core/paranum";
+import { BLOB_BASE, BLOB_LAST, isBlobChar } from "../core/wsfile";
 import { defaultFormat, dotFlag, FormatState, FormatTracker, nextTab, parseDot } from "../core/format";
 import {
   A_BOLD,
@@ -46,6 +49,7 @@ import {
   F_REVERSE,
   F_UNDER,
 } from "../screen/framebuffer";
+import type { FdxSource } from "../formats/fdx-source";
 import type { FileKind } from "../formats/io";
 import type { App, View } from "./app";
 import { Interrupt } from "./input";
@@ -53,11 +57,31 @@ import { parseKeys, type Key } from "./keys";
 import { BLOCK_MENU, EDIT_MENU, ONSCREEN_MENU, PRINT_MENU, QUICK_MENU } from "./menus";
 import { BoxPanel, centerPad, type Panel } from "./ui";
 import { command, pasteColumn } from "./commands";
+import { NOTES_MENU } from "./notes";
 
-export type SessionEnd = "opening" | "exit";
+/** How an editing session ends: back to the Opening Menu, out of WordStar, or (^OK) to the other window. */
+/** The window a note is edited in. */
+export interface NoteHost {
+  parent: Editor;
+  ch: string;
+  /** Created by this command: abandoning it removes it. */
+  isNew: boolean;
+  saved: boolean;
+  title(): string;
+}
+
+export type SessionEnd = "opening" | "exit" | "switch";
 
 /** One row of the text window: a document line or a page-break line. */
 const BREAK = -1;
+/**
+ * Past this many characters WordStar 5 no longer holds the whole document in
+ * memory and shows Large-File on the status line. (A reconstruction: the real
+ * point depended on the PC's free memory.)
+ */
+const LARGE_FILE = 64 * 1024;
+/** How long typing must pause before auto-align, in ms (WSCHANGE could change it; a reconstruction). */
+export const timing = { autoAlignPause: 600 };
 
 interface Pagination {
   version: number;
@@ -132,6 +156,17 @@ export class Editor implements View {
   textRows = 1;
   textCols = 79;
   ended: SessionEnd | null = null;
+  /** WordStar 5 auto-align: edited paragraphs realign when typing pauses or the cursor leaves the line (^OA). */
+  autoAlign = true;
+  /** The line last edited, waiting to be aligned. */
+  private alignAt: Anchor | null = null;
+  /** WordStar 5 notes and paragraph numbers, by their placeholder character. */
+  notes = new Map<string, Embedded>();
+  private noteRefCache: { version: number; refs: Map<string, string> } | null = null;
+  /** For the window a note is edited in: the document and the note's character. */
+  noteHost: NoteHost | null = null;
+  /** Called by the session when this editor's window closes. */
+  onClose: ((end: SessionEnd) => void) | null = null;
 
   constructor(
     public app: App,
@@ -142,10 +177,14 @@ export class Editor implements View {
     public header: Uint8Array | null,
     public blobs: Map<string, Uint8Array>,
     public protectedFile: boolean,
+    /** For a Final Draft file: the file as opened, so saving changes only what was edited. */
+    public fdx: FdxSource | null = null,
   ) {
     this.doc = Doc.fromLines(lines);
     this.doc.modified = false;
     this.fmt = new FormatTracker(this.doc, defaultFormat());
+    // A Final Draft script is typed ragged right, with no dot commands: justification off, as ^OJ would.
+    if (kind === "fdx" && !nondoc) this.fmt.setOverride("justify", { justify: false }, 0);
     this.attrs = new AttrTracker(this.doc);
     for (const a of [this.blockB, this.blockK, this.lastFind]) this.doc.registerAnchor(a);
     for (let i = 0; i < 10; i++) {
@@ -154,6 +193,10 @@ export class Editor implements View {
       this.markers.push(a);
     }
     this.hyphenHelp = app.settings.hyphenHelp;
+    for (const [ch, bytes] of blobs) {
+      const e = decodeEmbedded(bytes);
+      if (e) this.notes.set(ch, e);
+    }
     if (nondoc) {
       this.showControls = true;
       this.ruler = false;
@@ -161,7 +204,88 @@ export class Editor implements View {
   }
 
   get displayName() {
-    return this.app.displayName(this.path);
+    if (this.noteHost) return this.noteHost.title();
+    // A Speed Write document has no name until it is saved.
+    return this.path ? this.app.displayName(this.path) : "";
+  }
+
+  // ---------------------------------------------------------------- notes
+
+  /** Footnote and endnote numbers (and annotation marks), by note character. */
+  noteRefs(): Map<string, string> {
+    const c = this.noteRefCache;
+    if (c && c.version === this.doc.version) return c.refs;
+    const refs = numberNotes(this.doc.lines, this.notes);
+    this.noteRefCache = { version: this.doc.version, refs };
+    return refs;
+  }
+
+  /**
+   * How a note shows in the text: with print controls hidden, only its
+   * reference (comments and index entries show nothing); with them shown
+   * (^OD), the reference and the first words of the note in brackets.
+   */
+  embeddedView(ch: string): string | null {
+    const e = this.notes.get(ch);
+    if (!e) return null;
+    if (e.kind === "paranum") return this.paraNumberText(ch);
+    const ref = this.noteRefs().get(ch) ?? "";
+    if (!(this.showControls && !this.preview)) return e.kind === "comment" || e.kind === "index" ? null : ref;
+    let words = noteText(e);
+    if (words.length > 20) words = words.slice(0, 19).trimEnd() + "\u2026";
+    return "[" + (ref ? ref + " " : "") + words + "]";
+  }
+
+  /** Paragraph number shown for a ^OZ tag (numbered in order through the document). */
+  paraNumberText(ch: string): string {
+    return paraNumbers(this.doc.lines, this.notes).get(ch) ?? "";
+  }
+
+  /** A placeholder character not used by any sequence in this document. */
+  newEmbedChar(): string {
+    for (let c = BLOB_BASE; c <= BLOB_LAST; c++) {
+      const ch = String.fromCharCode(c);
+      if (!this.blobs.has(ch) && !this.notes.has(ch)) return ch;
+    }
+    throw new Error("Too many notes in this document.");
+  }
+
+  /**
+   * Text copied from `from` (another window, or this document for ^KC):
+   * each note or other sequence in it gets a character of its own here,
+   * holding a copy of the note.
+   */
+  adoptText(text: string, from: Editor): string {
+    let out = "";
+    for (const ch of text) {
+      if (!isBlobChar(ch)) {
+        out += ch;
+        continue;
+      }
+      const e = from.notes.get(ch);
+      const bytes = from.blobs.get(ch);
+      if (!e && !bytes) continue;
+      const mine = this.newEmbedChar();
+      if (e) this.notes.set(mine, structuredClone(e));
+      if (bytes) this.blobs.set(mine, bytes);
+      out += mine;
+    }
+    return out;
+  }
+
+  /** Write the notes back into the sequences saved with the file. */
+  syncEmbedded() {
+    const refs = this.noteRefs();
+    const levels = paraNumberLevels(this.doc.lines, this.notes);
+    for (const [ch, e] of this.notes) {
+      if (e.kind === "paranum") {
+        const lv = levels.get(ch);
+        this.blobs.set(ch, encodeParaNumber(lv ? { ...e, stored: lv.map((n) => n - 1) } : e));
+      } else {
+        const n = Number(refs.get(ch));
+        this.blobs.set(ch, encodeNote(e, Number.isFinite(n) ? n : 0));
+      }
+    }
   }
 
   get readOnly() {
@@ -296,55 +420,93 @@ export class Editor implements View {
     const panelRow = row;
     const panelH = panel ? panel.height(cols) : 0;
     row += panelH;
-    const showRuler = this.ruler && !this.nondoc && !this.preview;
-    const rulerRow = row;
-    if (showRuler) row++;
     const fkeyRows = app.settings.showFkeyLabels && app.helpLevel >= 1 ? 2 : 0;
     const bottom = rows - fkeyRows;
-    this.textTop = row;
-    this.textRows = Math.max(1, bottom - row);
-    this.textCols = cols - 1;
-    this.scrollToCursor();
-    if (showRuler) this.drawRuler(fb, rulerRow);
-    this.drawText(fb);
+    const w = app.windows;
+    if (w?.split && w.eds.includes(this)) {
+      // Two windows: the other one first, so this one's cursor is the one shown.
+      const areas = w.areas(row, bottom);
+      w.eds.forEach((ed, i) => {
+        const a = areas[i];
+        if (a && ed !== this) ed.drawWindow(fb, a.top, a.rows, i > 0, false);
+      });
+      const mine = areas[w.eds.indexOf(this)];
+      if (mine) this.drawWindow(fb, mine.top, mine.rows, w.eds.indexOf(this) > 0, true);
+    } else {
+      this.drawWindow(fb, row, Math.max(1, bottom - row), false, true);
+    }
     if (fkeyRows) this.drawFkeys(fb, rows - 2);
     if (panel) panel.draw(fb, panelRow);
   }
 
+  /**
+   * One window of text: its ruler, then its lines. The lower of two windows
+   * always starts with a ruler line, which divides the screen.
+   */
+  drawWindow(fb: Framebuffer, top: number, height: number, lower: boolean, active: boolean) {
+    const showRuler = this.ruler && !this.nondoc && !this.preview;
+    const hasRuler = showRuler || lower;
+    const row = hasRuler ? top + 1 : top;
+    this.textTop = row;
+    this.textRows = Math.max(1, top + height - row);
+    this.textCols = fb.cols - 1;
+    this.scrollToCursor();
+    if (showRuler) this.drawRuler(fb, top, active);
+    else if (lower) fb.fill(top, 0, fb.cols, 0xc4, F_REVERSE);
+    this.drawText(fb, active);
+  }
+
+  /**
+   * WordStar 5's status line, as on the screen figures and Andy's photo:
+   *   "^K C:NAME        P1  L1  C1  .00"  Insert Align           RgtJust   Large-File"
+   * Command at column 0, the file at 3, the cursor indicator from 18 (page,
+   * line, column, then inches across the page with its point at 30), Insert
+   * at 37, Align at 44, RgtJust at 60 (measured on the manual's screen
+   * figure, p. 64). Fields move right only when a long name or number needs
+   * the room.
+   */
   drawStatus(fb: Framebuffer) {
     const F = F_REVERSE;
     fb.fill(0, 0, fb.cols, 32, F);
-    fb.text(0, 0, this.app.cmd.slice(0, 2), F);
+    // The command being typed, or which window the cursor is in.
+    fb.text(0, 0, this.app.cmd.slice(0, 2) || (this.app.windows?.numberOf(this) ?? ""), F);
     const name = this.waiting ? "Wait" : this.displayName;
     const maxName = Math.max(12, fb.cols - 60);
     const shown = name.length > maxName ? "..." + name.slice(name.length - maxName + 3) : name;
-    fb.text(0, 3, shown, F);
-    const pag = this.pagination();
-    const col = printColumns(this.doc.text(this.cursor.line), this.nondoc, this.tabWidth)[this.cursor.col] + 1;
-    const pad2 = (n: number) => String(n).padStart(2, "0");
+    let end = fb.text(0, 3, shown, F);
+    const put = (want: number, s: string) => {
+      if (!s) return want;
+      const at = Math.max(want, end + 1);
+      end = fb.text(0, at, s, F);
+      return at;
+    };
+    const pcol = printColumns(this.doc.text(this.cursor.line), this.nondoc, this.tabWidth)[this.cursor.col];
+    const p = Math.max(18, end + 2);
     if (this.nondoc) {
-      let c = Math.max(19, 3 + shown.length + 2);
-      c = fb.text(0, c, `L${String(this.cursor.line + 1).padStart(5, "0")}  C${pad2(col)}`, F) + 1;
-      c = fb.text(0, c, this.protectedFile ? "Prtect" : this.insert ? "Insert" : "      ", F) + 1;
-      if (this.autoIndent) fb.text(0, c, "Auto-In", F);
-      if (this.statusRight) fb.text(0, Math.max(64, c + 8), this.statusRight, F);
+      put(p + 4, `L${this.cursor.line + 1}`);
+      put(p + 8, `C${pcol + 1}`);
+      put(p + 19, this.protectedFile ? "Prtect" : this.insert ? "Insert" : "");
+      put(p + 32, this.autoIndent ? "Auto-In" : "");
+      put(p + 51, this.statusRight);
       return;
     }
-    const p = Math.max(23, 3 + shown.length + 1);
-    const pos = `P${pad2(pag.page[this.cursor.line])} L${pad2(pag.lineInPage[this.cursor.line])} C${pad2(col)}`;
-    const after = fb.text(0, p, pos, F);
-    const base = Math.max(p + 12, after + 1);
-    fb.text(0, base, this.protectedFile ? "Prtect" : this.insert ? "Insert" : "", F);
+    const pag = this.pagination();
+    put(p, `P${pag.page[this.cursor.line]}`);
+    put(p + 4, `L${pag.lineInPage[this.cursor.line]}`);
+    put(p + 8, `C${pcol + 1}`);
+    // Inches from the left margin of the page, 10 columns to the inch: .00" 1.50"
+    const inches = (pcol / 10).toFixed(2).replace(/^0(?=\.)/, "") + '"';
+    put(p + 12 - inches.indexOf("."), inches);
+    put(p + 19, this.protectedFile ? "Prtect" : this.insert ? "Insert" : "");
     const f = this.format();
-    const align = this.preview ? "Preview" : this.marginRelease ? "Mar-Rel" : f.alignWrap ? "Align" : "";
-    fb.text(0, base + 7, align, F);
-    if (f.spacing > 1) fb.text(0, base + 15, `Spacing-${f.spacing}`, F);
-    const colMode = this.decimal ? "Decimal" : this.columnMode ? (this.columnReplace ? "ColRepl" : "Column") : "";
-    fb.text(0, base + 25, colMode, F);
-    if (this.statusRight) fb.text(0, base + 33, this.statusRight, F);
+    put(p + 26, this.preview ? "Preview" : this.marginRelease ? "Mar-Rel" : this.autoAlign && f.alignWrap ? "Align" : "");
+    put(p + 32, f.spacing > 1 ? `LinSp-${f.spacing}` : "");
+    put(p + 32, this.decimal ? "Decimal" : this.columnMode ? (this.columnReplace ? "ColRep" : "Column") : "");
+    put(p + 42, f.justify ? "RgtJust" : "");
+    put(p + 51, this.statusRight || (this.doc.size() > LARGE_FILE ? "Large-File" : ""));
   }
 
-  drawRuler(fb: Framebuffer, row: number) {
+  drawRuler(fb: Framebuffer, row: number, active = true) {
     const f = this.format();
     const last = Math.max(f.right, ...f.tabs, ...f.decimalTabs, this.tempIndent);
     let s = "";
@@ -358,8 +520,14 @@ export class Editor implements View {
       if (this.tempIndent && c === this.tempIndent) ch = "V";
       s += ch;
     }
-    fb.fill(row, 0, fb.cols, 32, 0);
-    fb.text(row, 0, s.slice(this.leftCol, this.leftCol + fb.cols - 1), F_DIM & 0);
+    // WordStar 5 shows the ruler in the same reverse video as the status line.
+    fb.fill(row, 0, fb.cols, 32, F_REVERSE);
+    fb.text(row, 0, s.slice(this.leftCol, this.leftCol + fb.cols - 1), F_REVERSE);
+    // Release 5 marks the cursor's column with one cell in normal video.
+    if (active) {
+      const x = printColumns(this.doc.text(this.cursor.line))[this.cursor.col] - this.leftCol;
+      if (x >= 0 && x < fb.cols - 1) fb.set(row, x, s.charCodeAt(this.leftCol + x) || 32, 0);
+    }
   }
 
   drawFkeys(fb: Framebuffer, row: number) {
@@ -413,6 +581,7 @@ export class Editor implements View {
         softSpaceDots: this.softDots,
         nondoc: this.nondoc,
         tabWidth: this.nondoc ? this.tabWidth : 8,
+        embedded: this.notes.size ? (ch) => this.embeddedView(ch) : undefined,
       },
       this.doc.line(i).end === "soft",
     );
@@ -494,7 +663,8 @@ export class Editor implements View {
     const t = this.doc.text(line);
     if (col >= t.length) return false;
     const c = t.charCodeAt(col);
-    if (isBlob(c)) return true;
+    // A note or paragraph number the cursor can rest on is one that shows on screen.
+    if (isBlob(c)) return !this.embeddedView(t[col]);
     if (this.nondoc) return false;
     const showCtl = this.showControls && !this.preview;
     if (t[col] === SOFT_HYPHEN) return !showCtl && !(this.doc.line(line).end === "soft" && col === t.length - 1);
@@ -528,7 +698,7 @@ export class Editor implements View {
     return srcToCell[Math.min(this.cursor.col, srcToCell.length - 1)];
   }
 
-  drawText(fb: Framebuffer) {
+  drawText(fb: Framebuffer, showCursor = true) {
     const pag = this.pagination();
     const W = this.textCols;
     for (let r = 0; r < this.textRows; r++) {
@@ -552,7 +722,7 @@ export class Editor implements View {
         fb.set(y, x, c.glyph, c.flags);
       }
       fb.set(y, fb.cols - 1, this.flagChar(v, cells.length).charCodeAt(0), F_FLAG);
-      if (v === this.cursor.line) {
+      if (showCursor && v === this.cursor.line) {
         const cx = srcToCell[Math.min(this.cursor.col, srcToCell.length - 1)] - this.leftCol;
         fb.setCursor(y, Math.max(0, Math.min(W - 1, cx)));
       }
@@ -584,16 +754,83 @@ export class Editor implements View {
     this.app.view = this;
     this.app.cmd = "";
     while (!this.ended) {
-      const key = await this.app.input.next();
+      let key: Key | null = null;
+      if (this.alignAt && !this.app.input.pending) {
+        // Auto-align waits for a pause in typing.
+        key = await this.app.input.nextWithin(timing.autoAlignPause);
+        if (!key) {
+          await this.autoAlignNow();
+          continue;
+        }
+      }
+      key ??= await this.app.input.next();
+      const version = this.doc.version;
       try {
         await this.dispatch(key);
+        await this.noteEdit(key, version);
       } catch (e) {
         if (e instanceof Interrupt) continue;
         await this.app.message(e instanceof Error ? e.message : String(e));
       }
       if (!this.app.input.pending) this.app.cmd = "";
     }
+    this.dropAlign();
     return this.ended;
+  }
+
+  /** ^OA. */
+  setAutoAlign(on: boolean) {
+    this.autoAlign = on;
+    if (!on) this.dropAlign();
+  }
+
+  private dropAlign() {
+    if (this.alignAt) this.doc.unregisterAnchor(this.alignAt);
+    this.alignAt = null;
+  }
+
+  /**
+   * After a command: remember an edited line for auto-align, or align the
+   * line edited before if the cursor has left it. Aligning commands, block
+   * and file commands (^B ^QU ^K.. ^O..) don't count as edits.
+   */
+  private async noteEdit(key: Key, version: number) {
+    const cmd = this.app.cmd;
+    const edited = this.doc.version !== version && key.k !== "^B" && cmd !== "QU" && !/^[KO]/.test(cmd);
+    if (this.alignAt) {
+      const moved = this.cursor.line !== this.alignAt.line;
+      // Typing that wraps onto the next line stays in the same paragraph: wait for the pause.
+      const elsewhere = paragraphStart(this.doc, this.cursor.line) !== paragraphStart(this.doc, Math.min(this.alignAt.line, this.doc.lineCount - 1));
+      if (edited ? elsewhere : moved) await this.autoAlignNow();
+    }
+    if (edited && this.autoAlign && !this.nondoc && !this.ended) {
+      if (!this.alignAt) {
+        this.alignAt = new Anchor("auto-align");
+        this.doc.registerAnchor(this.alignAt);
+      }
+      this.alignAt.setTo({ line: this.cursor.line, col: 0 });
+    }
+  }
+
+  /** Align the paragraph holding the edited line, keeping the cursor on the same character. */
+  async autoAlignNow() {
+    const at = this.alignAt;
+    this.dropAlign();
+    if (!at?.set || !this.autoAlign || this.nondoc || this.readOnly || this.marginRelease || !this.wordWrap) return;
+    const line = Math.min(at.line, this.doc.lineCount - 1);
+    if (this.doc.text(line).startsWith(".")) return;
+    const start = paragraphStart(this.doc, line);
+    const f = this.format(start);
+    if (!f.alignWrap) return;
+    const cur = new Anchor("auto-align-cursor");
+    cur.setTo(this.cursor);
+    this.doc.registerAnchor(cur);
+    try {
+      await alignParagraph(this.doc, start, f, { tempIndent: this.tempIndent }, null, this.justifyParity);
+    } finally {
+      this.doc.unregisterAnchor(cur);
+    }
+    this.cursor = this.doc.clampPos(cur);
   }
 
   /** Expand a function key (or a named special) into keys pushed to the front of the queue. */
@@ -811,6 +1048,16 @@ export class Editor implements View {
     if (await this.refuseIfProtected()) return;
     const p = this.cursor;
     const t = this.doc.text(p.line);
+    if (p.col < t.length && this.notes.has(t[p.col])) {
+      // A note goes with its reference; ^U brings both back.
+      const e = this.notes.get(t[p.col])!;
+      if (e.kind !== "paranum" && this.app.helpLevel >= 1) {
+        const a = await this.app.ask(`Delete this ${e.kind === "index" ? "index entry" : e.kind} (Y/N)?`);
+        if (a !== true) return;
+      }
+      this.saveUnerase(this.doc.delete(p, { line: p.line, col: p.col + 1 }));
+      return;
+    }
     if (p.col < t.length) this.doc.delete(p, { line: p.line, col: p.col + 1 });
     else if (p.line < this.doc.lineCount - 1) this.doc.delete(p, { line: p.line + 1, col: 0 });
   }
@@ -1020,7 +1267,7 @@ export class Editor implements View {
    * menu appears if the key doesn't come within the menu delay. Space or
    * Esc cancels (returns null).
    */
-  async prefix(letter: "K" | "O" | "P" | "Q"): Promise<Key | null> {
+  async prefix(letter: "K" | "O" | "P" | "Q" | "ON"): Promise<Key | null> {
     this.app.cmd = letter;
     const input = this.app.input;
     let key: Key | null;
@@ -1053,16 +1300,17 @@ export class Editor implements View {
         return new BoxPanel("PRINT CONTROLS MENU", () => PRINT_MENU);
       case "Q":
         return new BoxPanel("QUICK MENU", () => QUICK_MENU);
+      case "ON":
+        return new BoxPanel("NOTES MENU", () => NOTES_MENU);
     }
     return null;
   }
 
   blockMenuRows(): string[] {
-    const rows = [...BLOCK_MENU];
-    if (this.blockShown()) rows[3] = rows[3].replace("turn display on ", "turn display off");
-    if (this.columnMode) rows[5] = rows[5].replace("turn column mode on ", "turn column mode off");
-    if (this.columnReplace) rows[6] = rows[6].replace("turn column replace on ", "turn column replace off");
-    return rows;
+    const flip = (a: string, b: string, cond: boolean) => (r: string) => (cond ? r.replace(a, b) : r);
+    return BLOCK_MENU.map(flip("turn display on ", "turn display off", this.blockShown()))
+      .map(flip("turn column mode on ", "turn column mode off", this.columnMode))
+      .map(flip("turn column replace on ", "turn column replace off", this.columnReplace));
   }
 
   onscreenMenuRows(): string[] {
@@ -1077,6 +1325,7 @@ export class Editor implements View {
     flip(2, "turn hyphen help on", "turn hyphen help off", this.hyphenHelp);
     flip(3, "turn preview on", "turn preview off", this.preview);
     flip(4, "turn ruler off", "turn ruler on", !this.ruler);
+    flip(7, "turn auto-align off", "turn auto-align on", !this.autoAlign);
     return rows;
   }
 

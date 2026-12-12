@@ -15,6 +15,8 @@ export class Interrupt extends Error {
 export class Input {
   private queue: Key[] = [];
   private waiter: ((k: Key | null) => void) | null = null;
+  /** The time limit of the current wait for a key (0 = none); a short one is a pause, not idleness. */
+  waitMs = 0;
   private timer: number | undefined;
   /** Set when ^U cancelled pending expansions; commands may check and clear it. */
   interrupted = false;
@@ -84,6 +86,7 @@ export class Input {
     if (k) return Promise.resolve(k);
     this.onIdle();
     return new Promise<Key>((resolve) => {
+      this.waitMs = 0;
       this.waiter = (key) => resolve(key!);
     });
   }
@@ -106,9 +109,11 @@ export class Input {
     this.onIdle();
     return new Promise<Key | null>((resolve) => {
       this.waiter = resolve;
+      this.waitMs = ms;
       this.timer = window.setTimeout(() => {
         if (this.waiter === resolve) {
           this.waiter = null;
+          this.waitMs = 0;
           resolve(null);
         }
       }, ms);

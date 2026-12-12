@@ -10,8 +10,9 @@ import type { PrintEnv } from "../print/types";
 import { escapeRich, type App, type View } from "./app";
 import { Interrupt } from "./input";
 import { OPENING_MENU } from "./menus";
-import { drawBox, rememberAnswer, type Panel } from "./ui";
+import { BoxPanel, drawBox, rememberAnswer, type Panel } from "./ui";
 import * as files from "./files";
+import { editSession } from "./windows";
 import { printDialog } from "./printing";
 import { openingHelp } from "./help";
 import { shorthand } from "./shorthand";
@@ -73,7 +74,7 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
       const path = app.pendingOpen;
       app.pendingOpen = null;
       const ed = await files.openDocument(app, false, path);
-      if (ed && (await ed.run()) === "exit") return;
+      if (ed && (await editSession(app, ed)) === "exit") return;
       await app.directory.load(app.logged);
       continue;
     }
@@ -88,7 +89,7 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
       }
       app.cmd = "D";
       const ed = await files.openDocument(app, false, key.text).catch(() => null);
-      if (ed && (await ed.run()) === "exit") return;
+      if (ed && (await editSession(app, ed)) === "exit") return;
       await app.directory.load(app.logged);
       continue;
     }
@@ -100,7 +101,7 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
         case "D":
         case "N": {
           const ed = await files.openDocument(app, L === "N");
-          if (ed && (await ed.run()) === "exit") return;
+          if (ed && (await editSession(app, ed)) === "exit") return;
           await app.directory.load(app.logged);
           break;
         }
@@ -143,8 +144,17 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
           await files.runCommand(app);
           await app.directory.load(app.logged);
           break;
-        case "S":
-          // Not in WordStar 4: the settings screen (also F12).
+        case "S": {
+          const ed = files.speedWrite(app);
+          if ((await editSession(app, ed)) === "exit") return;
+          await app.directory.load(app.logged);
+          break;
+        }
+        case "A":
+          await additional(app);
+          break;
+        case "W":
+          // The settings screen (also F12, and S under A).
           app.cmd = "";
           await app.openSettings();
           await app.directory.load(app.logged);
@@ -175,6 +185,20 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
   }
 }
 
+/**
+ * A: the Additional menu. WordStar 5 started MailList (L) and TelMerge (T)
+ * here; BreckStar has neither, and puts its settings screen (also F12) here
+ * in their place.
+ */
+async function additional(app: App) {
+  const rows = ["      {S} settings (BreckStar's WSCHANGE)", "", "      Press the letter of the program, or the {Spacebar} to return."];
+  const key = await app.withPanel(new BoxPanel("ADDITIONAL", () => rows), () => app.input.next());
+  if (key.k.toUpperCase() !== "S") return;
+  app.cmd = "";
+  await app.openSettings();
+  await app.directory.load(app.logged);
+}
+
 /** F: turn the directory display off, or on (asking for a file specification). */
 async function toggleDirectory(app: App) {
   if (app.directoryOn) {
@@ -197,7 +221,7 @@ async function toggleDirectory(app: App) {
 async function status(app: App) {
   const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
   const lines = [
-    "WordStar Professional Release 4 (reconstruction)",
+    "BreckStar: WordStar Professional Release 5 (reconstruction)",
     `Running ${app.host.kind === "electron" ? "as a desktop application" : "in a web browser"} on ${app.host.os}.`,
   ];
   if (mem) lines.push(`Memory in use: ${Math.round(mem.usedJSHeapSize / 1024)}K`);
@@ -231,7 +255,7 @@ function printEnv(app: App): PrintEnv {
   };
 }
 
-/** Ask for the document; Esc after the name skips the remaining questions. */
+/** Ask for the document; F10 after the name skips the remaining questions. */
 async function askDocument(app: App, question: string): Promise<{ path: string; skip: boolean } | null> {
   for (;;) {
     const r = await app.prompt(question, { recall: "print", file: true, allowEsc: true, maxLength: 64 });
@@ -251,7 +275,7 @@ async function askDocument(app: App, question: string): Promise<{ path: string; 
   }
 }
 
-/** Starting/ending page questions. Returns null on ^U; Esc keeps the defaults for the rest. */
+/** Starting/ending page questions. Returns null on ^U or Esc; F10 keeps the defaults for the rest. */
 async function askPages(app: App): Promise<{ startPage?: number; endPage?: number } | null> {
   const out: { startPage?: number; endPage?: number } = {};
   for (const [q, key] of [

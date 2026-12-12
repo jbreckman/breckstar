@@ -21,6 +21,10 @@ export interface XmlElement {
   /** Attributes keyed by qualified name, values entity-decoded. */
   attrs: Record<string, string>;
   children: XmlNode[];
+  /** Source offsets: the "<" of the start tag, just after its ">", and just after the end tag. */
+  start?: number;
+  openEnd?: number;
+  end?: number;
 }
 
 export interface XmlText {
@@ -133,6 +137,8 @@ export function parseXml(src: string): XmlElement | null {
       i = e < 0 ? n : e + 1;
       for (let k = stack.length - 1; k > 0; k--) {
         if (stack[k].name === name) {
+          for (let m = stack.length - 1; m > k; m--) stack[m].end = lt;
+          stack[k].end = i;
           stack.length = k;
           break;
         }
@@ -195,9 +201,13 @@ export function parseXml(src: string): XmlElement | null {
       el.attrs[aname] = decodeEntities(value);
     }
     i = j;
+    el.start = lt;
+    el.openEnd = j;
+    if (selfClosing) el.end = j;
     stack[stack.length - 1].children.push(el);
     if (!selfClosing) stack.push(el);
   }
+  for (let m = stack.length - 1; m > 0; m--) stack[m].end = n;
 
   for (const c of doc.children) if (c.kind === "element") return c;
   return null;

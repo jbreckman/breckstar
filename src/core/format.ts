@@ -54,11 +54,19 @@ export function cloneFormat(f: FormatState): FormatState {
 export type DotKind = "format" | "print" | "page" | "unknown";
 
 /** Dot commands that change the onscreen format and the printout ("." flag). */
-const FORMAT_DOTS = new Set(["..", "IG", "LM", "RM", "LS", "OJ", "RR", "AW", "PM", "PA", "CP"]);
+const FORMAT_DOTS = new Set(["..", "IG", "LM", "RM", "LS", "OJ", "RR", "AW", "PM", "PA", "CP",
+  // Release 5
+  "CB", "CC", "CO", "CW", "E#", "F#", "P#", "OC", "LQ", "TB"]);
 /** Dot commands that change the onscreen format; best at the start of a page ("1" flag). */
 const PAGE_DOTS = new Set(["PL", "MT", "MB", "LH", "PN"]);
 /** Dot commands that change only the printout (":" flag). */
 const PRINT_DOTS = new Set([
+  // Release 5
+  "CV",
+  "L#",
+  "PE",
+  "PR",
+  "XX",
   "AV",
   "BN",
   "BP",
@@ -122,7 +130,8 @@ export function parseDot(text: string): DotCommand | null {
   if (!text.startsWith(".")) return null;
   if (text.startsWith("..")) return { code: "..", arg: text.slice(2), rawArg: text.slice(2) };
   const t = stripControls(text);
-  const m = /^\.([A-Za-z][A-Za-z0-9])/.exec(t);
+  // Release 5 adds .F# .E# .L# .P#.
+  const m = /^\.([A-Za-z][A-Za-z0-9#])/.exec(t);
   if (!m) return { code: "?", arg: "", rawArg: "" };
   let code = m[1].toUpperCase();
   let rawArg = t.slice(3);
@@ -171,6 +180,65 @@ export function dotNumber(arg: string): number | null {
     const m = /^-?\d+/.exec(a);
     return m ? Number(m[0]) : null;
   }
+}
+
+/**
+ * A Release 5 horizontal setting (.LM .RM .PM): a column (each 1/10 inch),
+ * inches with " (column = inches x 10 + 1), or + / - a number of columns or
+ * inches from the current setting (.lm +.5", .rm-5).
+ */
+export function dotColumn(arg: string, current: number): number | null {
+  const m = /^([+-])?\s*(\d*\.?\d+)\s*(")?\s*$/.exec(arg.trim());
+  if (!m) return dotNumber(arg);
+  const v = Number(m[2]);
+  const cols = Math.round(m[3] ? v * 10 : v);
+  if (m[1] === "+") return current + cols;
+  if (m[1] === "-") return current - cols;
+  return m[3] ? cols + 1 : cols;
+}
+
+/** A width in columns (.PO): a number, or inches with ". */
+export function dotWidth(arg: string): number | null {
+  const m = /^(\d*\.?\d+)\s*"\s*$/.exec(arg.trim());
+  return m ? Math.round(Number(m[1]) * 10) : dotNumber(arg);
+}
+
+/** A vertical setting (.PL .MT .MB .HM .FM): lines (1/6 inch), or inches with ". */
+export function dotLines(arg: string): number | null {
+  const m = /^(\d*\.?\d+)\s*"\s*$/.exec(arg.trim());
+  return m ? Math.round(Number(m[1]) * 6) : dotNumber(arg);
+}
+
+/**
+ * .TB: tab stops separated by spaces or commas, in columns or inches ("),
+ * # before one makes it a decimal tab; 0 clears them all.
+ */
+export function parseTabList(arg: string): { tabs: number[]; decimalTabs: number[] } | null {
+  const items = arg.trim().split(/[\s,]+/).filter(Boolean);
+  if (!items.length) return null;
+  const tabs: number[] = [];
+  const decimalTabs: number[] = [];
+  for (const it of items) {
+    const m = /^(#)?(\d*\.?\d+)(")?$/.exec(it);
+    if (!m) return null;
+    const v = Number(m[2]);
+    if (!m[1] && !m[3] && v === 0 && items.length === 1) return { tabs: [], decimalTabs: [] };
+    const col = m[3] ? Math.round(v * 10) + 1 : Math.round(v);
+    if (col < 1 || col > 255) continue;
+    (m[1] ? decimalTabs : tabs).push(col);
+  }
+  const uniq = (a: number[]) => [...new Set(a)].sort((x, y) => x - y);
+  return { tabs: uniq(tabs), decimalTabs: uniq(decimalTabs) };
+}
+
+/** .RR0 - .RR2: the predefined rulers (0 standard, 1 indented .5" both sides, 2 hanging indent). */
+export function predefinedRuler(n: number): Ruler | null {
+  const d = defaultFormat();
+  const base: Ruler = { left: d.left, right: d.right, para: 0, tabs: [...DEFAULT_TABS], decimalTabs: [] };
+  if (n === 0) return base;
+  if (n === 1) return { ...base, left: base.left + 5, right: base.right - 5, tabs: base.tabs.filter((t) => t > base.left + 5 && t < base.right - 5) };
+  if (n === 2) return { ...base, left: base.left + 5, para: base.left, tabs: base.tabs.filter((t) => t > base.left + 5) };
+  return null;
 }
 
 export function onOff(arg: string): boolean | null {
@@ -249,18 +317,31 @@ function paramsSetBy(code: string): Param[] {
 export function applyDot(f: FormatState, d: DotCommand, fullText: string) {
   switch (d.code) {
     case "LM": {
-      const v = dotNumber(d.arg);
+      const v = dotColumn(d.arg, f.left);
       if (v !== null && v >= 1 && v < 255) f.left = v;
       break;
     }
     case "RM": {
-      const v = dotNumber(d.arg);
+      const v = dotColumn(d.arg, f.right);
       if (v !== null && v >= 1 && v <= 255) f.right = v;
       break;
     }
     case "PM": {
-      const v = dotNumber(d.arg);
+      // .PM alone turns the paragraph margin off.
+      if (!d.arg.trim()) {
+        f.para = 0;
+        break;
+      }
+      const v = dotColumn(d.arg, f.para || f.left);
       if (v !== null && v >= 0 && v < 255) f.para = v;
+      break;
+    }
+    case "TB": {
+      const t = parseTabList(d.arg);
+      if (t) {
+        f.tabs = t.tabs;
+        f.decimalTabs = t.decimalTabs;
+      }
       break;
     }
     case "LS": {
@@ -279,7 +360,9 @@ export function applyDot(f: FormatState, d: DotCommand, fullText: string) {
       break;
     }
     case "RR": {
-      const r = parseRulerLine(fullText, f);
+      const pre = /^\s*(\d)\s*$/.exec(d.arg);
+      const r = pre ? predefinedRuler(Number(pre[1])) : parseRulerLine(fullText, f);
+      if (!r) break;
       f.left = r.left;
       f.right = r.right;
       f.para = r.para;
@@ -288,17 +371,17 @@ export function applyDot(f: FormatState, d: DotCommand, fullText: string) {
       break;
     }
     case "PL": {
-      const v = dotNumber(d.arg);
+      const v = dotLines(d.arg);
       if (v !== null && v > 0) f.pageLength = v;
       break;
     }
     case "MT": {
-      const v = dotNumber(d.arg);
+      const v = dotLines(d.arg);
       if (v !== null && v >= 0) f.marginTop = v;
       break;
     }
     case "MB": {
-      const v = dotNumber(d.arg);
+      const v = dotLines(d.arg);
       if (v !== null && v >= 0) f.marginBottom = v;
       break;
     }

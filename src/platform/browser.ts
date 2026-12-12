@@ -90,7 +90,7 @@ export class IdbStore<T> implements KVStore<T> {
       if (!this.fallback) this.fallback = new MemoryStore<T>();
       if (!this.warned) {
         this.warned = true;
-        console.warn("WordStar: IndexedDB is unavailable; files will not be kept after this page closes.");
+        console.warn("BreckStar: IndexedDB is unavailable; files will not be kept after this page closes.");
       }
       return mem(this.fallback);
     }
@@ -804,9 +804,9 @@ function showEndedScreen(): void {
     textAlign: "center",
     padding: "2em",
   });
-  box.textContent = "WordStar has ended. Reload the page to start again.";
+  box.textContent = "BreckStar has ended. Reload the page to start again.";
   document.body.replaceChildren(box);
-  document.title = "WordStar";
+  document.title = "BreckStar";
 }
 
 interface KeyboardLock {

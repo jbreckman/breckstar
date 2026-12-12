@@ -124,7 +124,7 @@ function createWindow(): void {
     minHeight: 400,
     useContentSize: true,
     backgroundColor: "#000000",
-    title: "WordStar",
+    title: "BreckStar",
     show: false,
     autoHideMenuBar: false,
     webPreferences: {
@@ -210,7 +210,7 @@ function buildMenu(): void {
     {
       label: app.name,
       submenu: [
-        { role: "about", label: "About WordStar" },
+        { role: "about", label: "About BreckStar" },
         { type: "separator" },
         {
           label: "Settings…",
@@ -218,12 +218,12 @@ function buildMenu(): void {
           click: () => mainWindow?.webContents.send(IPC.openSettings),
         },
         { type: "separator" },
-        { role: "hide", label: "Hide WordStar", accelerator: "Cmd+H" },
+        { role: "hide", label: "Hide BreckStar", accelerator: "Cmd+H" },
         { role: "hideOthers" },
         { role: "unhide" },
         { type: "separator" },
         // app.quit() closes the window first, which goes through the close check.
-        { label: "Quit WordStar", accelerator: "Cmd+Q", click: () => app.quit() },
+        { label: "Quit BreckStar", accelerator: "Cmd+Q", click: () => app.quit() },
       ],
     },
     { label: "Window", role: "window", submenu: windowItems },
@@ -471,7 +471,13 @@ function fsDrives(): string[] {
 async function settingsPath(): Promise<string> {
   const dir = app.getPath("userData");
   await fsp.mkdir(dir, { recursive: true });
-  return path.join(dir, "settings.json");
+  const file = path.join(dir, "settings.json");
+  // The app was called "WordStar 4" before it was BreckStar: bring its settings along once.
+  if (!existsSync(file)) {
+    const old = path.join(app.getPath("appData"), "WordStar 4", "settings.json");
+    if (existsSync(old)) await fsp.copyFile(old, file).catch(() => undefined);
+  }
+  return file;
 }
 
 async function loadSettings(): Promise<unknown> {
@@ -513,7 +519,7 @@ async function printHtml(req: PrintRequest): Promise<void> {
   if (req.mode === "pdf" && (typeof req.pdfPath !== "string" || req.pdfPath === "")) {
     throw errnoError("EINVAL", "No PDF file name");
   }
-  const tmp = path.join(app.getPath("temp"), `wordstar-print-${process.pid}-${Date.now().toString(36)}.html`);
+  const tmp = path.join(app.getPath("temp"), `breckstar-print-${process.pid}-${Date.now().toString(36)}.html`);
   await fsp.writeFile(tmp, req.html, "utf8");
   const pw = new BrowserWindow({
     show: false,
@@ -594,7 +600,7 @@ function registerIpc(): void {
     return pendingOpenFiles.shift() ?? null;
   });
 
-  on(IPC.setTitle, (title) => mainWindow?.setTitle(String(title ?? "WordStar")));
+  on(IPC.setTitle, (title) => mainWindow?.setTitle(String(title ?? "BreckStar")));
   on(IPC.toggleFullscreen, () => {
     if (mainWindow) mainWindow.setFullScreen(!mainWindow.isFullScreen());
   });

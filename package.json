@@ -1,8 +1,8 @@
 {
-  "name": "wordstar4",
-  "productName": "WordStar 4",
+  "name": "breckstar",
+  "productName": "BreckStar",
   "version": "1.0.0",
-  "description": "A faithful recreation of WordStar Professional Release 4 for Electron and the web",
+  "description": "BreckStar: a faithful recreation of WordStar Professional Release 5 for Electron and the web",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
@@ -21,8 +21,8 @@
     "icon": "node scripts/make-icon.mjs"
   },
   "build": {
-    "appId": "com.wordstar4.clone",
-    "productName": "WordStar 4",
+    "appId": "com.breckstar.app",
+    "productName": "BreckStar",
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
@@ -138,7 +138,7 @@
           ]
         }
       ],
-      "maintainer": "WordStar 4",
+      "maintainer": "BreckStar",
       "fileAssociations": [
         {
           "ext": [

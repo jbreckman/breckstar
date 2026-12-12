@@ -2,6 +2,7 @@
  * User settings (the WSCHANGE equivalents plus display options), persisted
  * by the host.
  */
+import { defsFromCodes, type MacroKey, type SmartDefs } from "./smartkey";
 
 export type CtrlChoice = "ctrl" | "meta" | "alt" | "ctrl+meta" | "ctrl+alt";
 
@@ -63,12 +64,12 @@ export interface Settings {
   defaultPrinter: string;
   /** SmartKey keyboard redefinition (see smartkey.ts). */
   smartKey: boolean;
-  /** SmartKey's escape character (a 7-bit code; ~ by default). */
+  /** SmartKey's SMART key, which starts and ends a definition (a 7-bit code; ` by default). */
   smartKeyEscape: number;
-  /** SmartKey's lead-in character for tagged keys, or -1 for none. */
+  /** SmartKey's SS (supershift) key, or -1 for none (~ by default). */
   smartKeyLeadIn: number;
-  /** SmartKey definitions: key code (0-255) -> the codes it sends. */
-  smartKeyDefs: Record<string, number[]>;
+  /** SmartKey definitions: key id -> the keys it sends (see smartkey.ts). */
+  smartKeyDefs: SmartDefs;
 }
 
 /** WordStar Professional 4 function keys (keyboard template), WordStar notation. */
@@ -160,10 +161,10 @@ export function defaultSettings(os: string): Settings {
     cursorBlink: true,
     ctrlKey: "ctrl",
     clipboardKeys: true,
-    helpLevel: 3,
+    helpLevel: 2,
     menuDelay: 1000,
     fkeys: { ...DEFAULT_FKEYS },
-    showFkeyLabels: true,
+    showFkeyLabels: false,
     fkeyLabels: { ...DEFAULT_FKEY_LABELS },
     backups: true,
     highBitWordEnds: false,
@@ -180,8 +181,8 @@ export function defaultSettings(os: string): Settings {
     indexEveryWord: false,
     defaultPrinter: "SYSTEM",
     smartKey: true,
-    smartKeyEscape: 0x7e,
-    smartKeyLeadIn: -1,
+    smartKeyEscape: 0x60,
+    smartKeyLeadIn: 0x7e,
     smartKeyDefs: {},
   };
 }
@@ -203,14 +204,25 @@ export function mergeSettings(stored: unknown, os: string): Settings {
   }
   if (o.shorthand && typeof o.shorthand === "object") s.shorthand = o.shorthand as Record<string, ShorthandDef>;
   if (o.smartKeyDefs && typeof o.smartKeyDefs === "object") {
-    const defs: Record<string, number[]> = {};
+    const codes: Record<string, number[]> = {};
+    const defs: SmartDefs = {};
     for (const [k, v] of Object.entries(o.smartKeyDefs as Record<string, unknown>)) {
+      if (!Array.isArray(v) || !v.length) continue;
+      // Earlier versions kept key codes (SmartKey 3.2).
       const n = Number(k);
-      if (Number.isInteger(n) && n >= 0 && n < 256 && Array.isArray(v) && v.length && v.every((c) => Number.isInteger(c) && c >= 0 && c < 128)) defs[k] = v as number[];
+      if (Number.isInteger(n) && n >= 0 && n < 256 && v.every((c) => Number.isInteger(c) && c >= 0 && c < 128)) codes[k] = v as number[];
+      else if (v.every((m) => m && typeof m === "object" && typeof m.k === "string" && (m.n === undefined || typeof m.n === "string")))
+        defs[k] = (v as MacroKey[]).map((m) => (m.n === undefined ? { k: m.k } : { k: m.k, n: m.n }));
     }
-    s.smartKeyDefs = defs;
+    const lead = typeof o.smartKeyLeadIn === "number" && o.smartKeyLeadIn >= 0 ? String.fromCharCode(o.smartKeyLeadIn) : "~";
+    s.smartKeyDefs = { ...defsFromCodes(codes, lead), ...defs };
   }
-  if (!(s.smartKeyEscape >= 0 && s.smartKeyEscape < 128)) s.smartKeyEscape = 0x7e;
+  // SmartKey 3.2's defaults (escape ~, no lead-in) become SmartKey II Plus's (SMART `, SS ~).
+  if (o.smartKeyEscape === 0x7e && o.smartKeyLeadIn === -1) {
+    s.smartKeyEscape = 0x60;
+    s.smartKeyLeadIn = 0x7e;
+  }
+  if (!(s.smartKeyEscape >= 0 && s.smartKeyEscape < 128)) s.smartKeyEscape = 0x60;
   if (!(s.smartKeyLeadIn >= -1 && s.smartKeyLeadIn < 128) || s.smartKeyLeadIn === s.smartKeyEscape) s.smartKeyLeadIn = -1;
   s.helpLevel = Math.max(0, Math.min(3, Math.round(s.helpLevel)));
   return s;

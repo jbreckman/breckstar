@@ -322,6 +322,7 @@ export function looksLikeWordStar(bytes: Uint8Array): boolean {
     if (b === 0x8d && bytes[i + 1] === 0x0a) soft++;
     else if (b === 0x1b && bytes[i + 2] === 0x1c) soft++;
     else if (b === 0xa0) soft++;
+    else if (b === 0x1d && symmetricalLength(bytes, i) > 0) soft++; // a WordStar 5 sequence (note, font...)
     else if (b >= 0xa1 && b <= 0xfe) high++;
     else if (b === 0x02 || b === 0x13 || b === 0x19 || b === 0x14 || b === 0x16 || b === 0x18 || b === 0x0f) ctl++;
     else if (b >= 0x20 && b < 0x7f) printable++;

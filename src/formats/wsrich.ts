@@ -366,6 +366,12 @@ export interface RichToWsOptions {
    * Screenplay documents (any paragraph has a scriptType) are never justified.
    */
   justify?: boolean;
+  /**
+   * Whether justification is on where the lines start (WordStar's default is
+   * on). With false, ragged paragraphs need no .OJ OFF: the editor turns
+   * justification off for the session instead (as ^OJ would).
+   */
+  justifyDefault?: boolean;
 }
 
 interface Geometry {
@@ -388,7 +394,7 @@ const SCREENPLAY: Record<ScriptElementType, Geometry> = {
 };
 
 /** Text converted to what a WordStar document can store. */
-function wsText(s: string): string {
+export function wsText(s: string): string {
   let out = "";
   for (const ch of asciiFold(s)) {
     const c = ch.charCodeAt(0);
@@ -552,7 +558,7 @@ export function richToWs(doc: RichDoc, opts: RichToWsOptions = {}): Line[] {
   hf(["FO", "F2", "F3"], page.footer);
   if (!page.pageNumbers && !page.footer.length) dot(".OP");
 
-  const fmt: LayoutFormat = { left: 1, right: 65, para: 0, spacing: 1, justify: true };
+  const fmt: LayoutFormat = { left: 1, right: 65, para: 0, spacing: 1, justify: opts.justifyDefault ?? true };
 
   for (const p of doc.paragraphs) {
     const text = styledText(p.runs);
@@ -564,7 +570,7 @@ export function richToWs(doc: RichDoc, opts: RichToWsOptions = {}): Line[] {
     }
 
     const g: Geometry =
-      p.scriptType && SCREENPLAY[p.scriptType]
+      p.scriptType && SCREENPLAY[p.scriptType] && !p.exactGeometry
         ? SCREENPLAY[p.scriptType]
         : { left: p.leftIndent, first: p.firstIndent, right: p.rightEdge, align: p.align };
     const left = Math.max(0, Math.min(250, Math.round(g.left)));

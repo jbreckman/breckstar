@@ -51,6 +51,8 @@ export interface DisplayOptions {
   /** Nondocument mode: control chars are always shown, tabs expand to 8, no soft characters. */
   nondoc?: boolean;
   tabWidth?: number;
+  /** How a WordStar 5 embedded sequence (note, paragraph number) shows: its text, or null for nothing. */
+  embedded?: (ch: string) => string | null;
 }
 
 export interface Cell {
@@ -151,7 +153,11 @@ export function viewLine(text: string, startAttr: number, opts: DisplayOptions, 
       cells.push({ glyph: 0x2d, attr, src: i });
       continue;
     }
-    if (isBlob(c)) continue;
+    if (isBlob(c)) {
+      const shown = opts.embedded?.(ch);
+      if (shown) for (const g of shown) cells.push({ glyph: glyphIndex(g), attr: A_CONTROL, src: i });
+      continue;
+    }
     if (c < 0x20) {
       const t = toggleAttr(c);
       if (opts.showControls) {

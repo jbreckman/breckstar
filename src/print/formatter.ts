@@ -19,7 +19,7 @@
  */
 import { alignParagraph } from "../core/align";
 import { Doc, Line, LineEnd } from "../core/doc";
-import { applyDot, cloneFormat, defaultFormat, dotNumber, onOff, parseDot } from "../core/format";
+import { applyDot, cloneFormat, defaultFormat, dotLines, dotNumber, dotWidth, onOff, parseDot } from "../core/format";
 import { evaluate, formatResult } from "../core/mathexpr";
 import { HFLine, expandPageNumber, parseHF, rawAfterCode, spaces, textToCells } from "./cells";
 import {
@@ -40,6 +40,9 @@ import {
 } from "./merge";
 import { pageSelected } from "./pages";
 import type { PCell, PLine, PPage, PrintEnv, PrintOptions } from "./types";
+import { A_SUPER } from "../core/measure";
+import { defaultNoteStyle, isNote, noteLabel, parseNoteStyle, type Embedded, type Note, type NoteKind, type NoteStyle } from "../core/notes";
+import { DEFAULT_PARA_STYLE, formatParaNumber, nextAtLevel, parseParaDot } from "../core/paranum";
 
 /** Observers used by the index and table-of-contents builders. */
 export interface FormatHooks {
@@ -47,12 +50,23 @@ export interface FormatHooks {
   onDot?(code: string, text: string, page: number): void;
   /** Every body text line placed on a page (after merge substitution). */
   onText?(text: string, page: number): void;
+  /** An index entry made with ^ONI. */
+  onIndexEntry?(entry: string, page: number): void;
 }
 
 export interface FormatterOptions {
   nondocument: boolean;
   merge: boolean;
   hooks?: FormatHooks;
+  /** WordStar 5 notes and paragraph numbers in the document, by placeholder character. */
+  embedded?: ReadonlyMap<string, Embedded>;
+}
+
+/** Line numbering (.L#). */
+interface LineNumbering {
+  continuous: boolean;
+  spacing: number;
+  column: number;
 }
 
 /** .FI nesting limit: the document plus 8 nested files. */
@@ -93,6 +107,8 @@ interface PageBuild {
   lh: number;
   po: number;
   headers: (HFLine | null)[];
+  /** Footnote lines (separator included) waiting for the bottom of the page. */
+  foot: PLine[];
 }
 
 function newFrame(lines: Line[]): Frame {
@@ -124,6 +140,8 @@ export class PrintFormatter {
   private fm = 2;
   private lh = 8;
   private po = 8;
+  private poOdd = 8;
+  private poEven = 8;
   private pc = 28;
   private pageNumbers = true;
   private headers: (HFLine | null)[] = [null, null, null];
@@ -135,6 +153,20 @@ export class PrintFormatter {
   private vars = new Map<string, string>();
   /** After ^PJ (line feed only): column where the next line starts. */
   private lfCarry = -1;
+  // Release 5 notes: numbering (.F# .E#), conversion (.CV), endnotes held for .PE.
+  private fStyle: NoteStyle = defaultNoteStyle();
+  private eStyle: NoteStyle = defaultNoteStyle();
+  private fCount = 0;
+  private eCount = 0;
+  private convert = new Map<NoteKind, NoteKind>();
+  private endnotes: { ref: string; note: Note }[] = [];
+  /** Footnote lines that didn't fit at the bottom of the last page. */
+  private footCarry: PLine[] = [];
+  private paraPrev: number[] = [];
+  private paraStyle = DEFAULT_PARA_STYLE;
+  private lineNumbers: LineNumbering | null = null;
+  private lineNumbersNext: LineNumbering | null | undefined = undefined;
+  private lineCount = 0;
   private steps = 0;
 
   constructor(
@@ -189,7 +221,18 @@ export class PrintFormatter {
       }
     }
     if (this.env.isCancelled()) this.cancelled = true;
-    if (this.page && !this.cancelled) this.finishPage(false);
+    if (this.cancelled) return;
+    // Endnotes print after the text; footnotes that didn't fit get a page of their own.
+    this.printEndnotes();
+    if (this.page) this.finishPage(false);
+    while (this.footCarry.length && !this.cancelled) {
+      this.startPage();
+      const p = this.page!;
+      const take = this.footCarry.splice(0, p.cap);
+      p.body.push(...take);
+      p.used = take.length;
+      this.finishPage(false);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -286,6 +329,44 @@ export class PrintFormatter {
     const arg = this.sub(d.arg);
     const n = () => dotNumber(arg);
     switch (code) {
+      case "F#":
+        this.fStyle = parseNoteStyle(arg, this.fStyle);
+        this.fCount = 0;
+        break;
+      case "E#":
+        this.eStyle = parseNoteStyle(arg, this.eStyle);
+        this.eCount = 0;
+        break;
+      case "CV": {
+        const m = /^([fecak])\s*>\s*([fecak])/i.exec(arg.trim());
+        const K: Record<string, NoteKind> = { f: "footnote", e: "endnote", c: "comment", a: "annotation" };
+        if (m && K[m[1].toLowerCase()] && K[m[2].toLowerCase()]) this.convert.set(K[m[1].toLowerCase()], K[m[2].toLowerCase()]);
+        break;
+      }
+      case "PE":
+        this.printEndnotes();
+        break;
+      case "P#": {
+        const d = parseParaDot(arg);
+        if (d.style) this.paraStyle = d.style;
+        if (d.start) {
+          this.paraPrev = d.start.slice();
+          this.paraPrev[this.paraPrev.length - 1]--;
+        }
+        break;
+      }
+      case "L#": {
+        // .L# [p|d][1|2][,column]: off with 0 or nothing; a change takes effect on the next page.
+        const m = /^\s*([pd])?\s*([0-9])?\s*(?:,\s*(\d+))?/i.exec(arg) ?? [];
+        const spacing = Number(m[2] ?? 0);
+        const ln: LineNumbering | null = spacing > 0 ? { continuous: (m[1] ?? "p").toLowerCase() === "d", spacing, column: m[3] ? Number(m[3]) : 3 } : null;
+        if (this.page && this.page.used > 0) this.lineNumbersNext = ln;
+        else {
+          this.lineNumbers = ln;
+          this.lineCount = 0;
+        }
+        break;
+      }
       case "PA":
         if (this.page) this.finishPage(false);
         break;
@@ -295,22 +376,30 @@ export class PrintFormatter {
         break;
       }
       case "PL": {
-        const v = n();
+        const v = dotLines(arg);
         if (v !== null && v > 0) this.pl = v;
         break;
       }
       case "MT":
       case "MB":
       case "HM":
-      case "FM":
-      case "PO": {
-        const v = n() ?? 0;
+      case "FM": {
+        const v = dotLines(arg) ?? 0;
         if (v < 0) break;
         if (code === "MT") this.mt = v;
         else if (code === "MB") this.mb = v;
         else if (code === "HM") this.hm = v;
-        else if (code === "FM") this.fm = v;
-        else this.po = Math.min(v, 255);
+        else this.fm = v;
+        break;
+      }
+      case "PO": {
+        // .POE / .POO: the offset of even or odd pages only (Release 5).
+        const side = /^[eo](?![a-z])/i.exec(arg)?.[0].toLowerCase();
+        const v = dotWidth(side ? arg.slice(1) : arg) ?? 0;
+        if (v < 0) break;
+        if (side !== "o") this.poEven = Math.min(v, 255);
+        if (side !== "e") this.poOdd = Math.min(v, 255);
+        if (!side) this.po = Math.min(v, 255);
         break;
       }
       case "LH": {
@@ -538,23 +627,126 @@ export class PrintFormatter {
     const lineNo = page.topLines + page.used + 1;
     const t = text.split(PH_PAGE).join(String(page.number)).split(PH_LINE).join(String(lineNo));
     this.opts.hooks?.onText?.(t, page.number);
-    const cells = textToCells(t, this.attr, { softEnd: end === "soft", underlineSpaces: this.ul });
+    const cells = textToCells(t, this.attr, { softEnd: end === "soft", underlineSpaces: this.ul, embedded: (ch, attr) => this.embeddedCells(ch, attr) });
     let row: PCell[] = [];
     if (this.lfCarry >= 0) row = cells.length ? [...spaces(this.lfCarry), ...cells] : [];
     else if (cells.length) row = [...spaces(this.po), ...cells];
     this.lfCarry = end === "lf" ? Math.max(row.length, this.po) : -1;
-    const pl: PLine = { cells: row };
     const advances = end !== "cr";
+    if (advances && this.lineNumbers) row = this.numberLine(row);
+    const pl: PLine = { cells: row };
     if (!advances) pl.overprint = true;
     page.body.push(pl);
     if (advances) page.used++;
-    if (page.used >= page.cap) this.finishPage(false);
+    if (page.used >= this.bodyCap(page)) this.finishPage(false);
+  }
+
+  /** Text lines the page has room for once its footnotes are placed (at least 3). */
+  private bodyCap(p: PageBuild): number {
+    return Math.max(Math.min(3, p.cap), p.cap - p.foot.length);
+  }
+
+  /** .L#: the line's number in the margin, ending `column` columns left of the text. */
+  private numberLine(row: PCell[]): PCell[] {
+    const ln = this.lineNumbers!;
+    const n = ++this.lineCount;
+    if ((n - 1) % ln.spacing !== 0) return row;
+    const digits = String(n);
+    let out = row.length ? row.slice() : spaces(this.po);
+    let end = this.po - ln.column;
+    if (end - digits.length + 1 < 0) {
+      // Not enough page offset: move the line right.
+      const shift = digits.length - 1 - end;
+      out = [...spaces(shift), ...out];
+      end += shift;
+    }
+    [...digits].forEach((ch, i) => (out[end - digits.length + 1 + i] = { ch, attr: 0 }));
+    return out;
+  }
+
+  /**
+   * What a note or paragraph number prints in the text: footnote and
+   * endnote references are numbered in order and print superscript (the
+   * note itself goes to the bottom of the page or the endnotes);
+   * comments and index entries print nothing.
+   */
+  private embeddedCells(ch: string, attr: number): PCell[] | null {
+    const e = this.opts.embedded?.get(ch);
+    if (!e) return null;
+    if (e.kind === "paranum") {
+      this.paraPrev = nextAtLevel(this.paraPrev, Math.max(1, Math.min(8, e.level)));
+      return [...formatParaNumber(this.paraPrev, this.paraStyle)].map((c) => ({ ch: c, attr }));
+    }
+    if (!isNote(e)) return null;
+    if (e.kind === "index") {
+      this.opts.hooks?.onIndexEntry?.(e.lines.map((l) => l.text).join(" ").trim(), this.currentPage);
+      return null;
+    }
+    const kind = this.convert.get(e.kind) ?? e.kind;
+    let ref: string;
+    if (kind === "footnote") ref = noteLabel(this.fStyle.style, this.fStyle.start + this.fCount++);
+    else if (kind === "endnote") ref = noteLabel(this.eStyle.style, this.eStyle.start + this.eCount++);
+    else if (kind === "annotation") ref = e.mark;
+    else return null; // comments don't print
+    if (kind === "endnote") this.endnotes.push({ ref, note: e });
+    else this.addFootnote(ref, e);
+    return [...ref].map((c) => ({ ch: c, attr: (attr | A_SUPER) & ~0 }));
+  }
+
+  /** A note's printed lines: its reference (superscript), then its text. */
+  private noteLines(ref: string, note: Note): PLine[] {
+    const out: PLine[] = [];
+    const st = { attr: 0 };
+    let first = true;
+    for (const l of note.lines) {
+      if (l.text.startsWith(".")) continue;
+      let cells = textToCells(l.text, st, { softEnd: l.end === "soft", underlineSpaces: this.ul });
+      if (first) {
+        cells = [...[...ref].map((c) => ({ ch: c, attr: A_SUPER })), ...(ref ? [{ ch: " ", attr: 0 }] : []), ...cells];
+        first = false;
+      }
+      out.push({ cells: cells.length ? [...spaces(this.po), ...cells] : [] });
+    }
+    while (out.length > 1 && !out[out.length - 1].cells.length) out.pop();
+    return out;
+  }
+
+  private separator(): PLine {
+    return { cells: [...spaces(this.po), ...[..."-".repeat(20)].map((c) => ({ ch: c, attr: 0 }))] };
+  }
+
+  private addFootnote(ref: string, note: Note) {
+    if (!this.page) this.startPage();
+    const p = this.page!;
+    if (!p.foot.length) p.foot.push(this.separator());
+    else p.foot.push({ cells: [] });
+    p.foot.push(...this.noteLines(ref, note));
+  }
+
+  /** .PE and the end of the document: the endnotes so far, in the text. */
+  private printEndnotes() {
+    const list = this.endnotes;
+    this.endnotes = [];
+    list.forEach(({ ref, note }, i) => {
+      if (i > 0) this.pushBody({ cells: [] });
+      for (const l of this.noteLines(ref, note)) this.pushBody(l);
+    });
+  }
+
+  private pushBody(l: PLine) {
+    if (!this.page) this.startPage();
+    const p = this.page!;
+    p.body.push(l);
+    p.used++;
+    if (p.used >= this.bodyCap(p)) this.finishPage(false);
   }
 
   // -------------------------------------------------------------------------
   // Pages
 
   private startPage() {
+    // .POE / .POO: odd and even pages may have different offsets.
+    this.po = this.pageNo % 2 ? this.poOdd : this.poEven;
     const lh = this.lh;
     const conv = (n: number) => (lh === 8 ? n : Math.round((n * 8) / lh));
     const cap = Math.max(1, Math.ceil(((this.pl - this.mt - this.mb) * 8) / lh));
@@ -570,7 +762,16 @@ export class PrintFormatter {
       lh,
       po: this.po,
       headers: this.opts.nondocument ? [null, null, null] : [...this.headers],
+      foot: [],
     };
+    // Footnotes continued from the last page, then the line numbering set during it.
+    if (this.footCarry.length) this.page.foot.push(this.separator(), ...this.footCarry.splice(0));
+    if (this.lineNumbersNext !== undefined) {
+      this.lineNumbers = this.lineNumbersNext;
+      this.lineNumbersNext = undefined;
+      this.lineCount = 0;
+    }
+    if (this.lineNumbers && !this.lineNumbers.continuous) this.lineCount = 0;
   }
 
   private hfLine(h: HFLine, page: number, po: number): PLine {
@@ -608,7 +809,12 @@ export class PrintFormatter {
       this.pages.push(page);
       return;
     }
-    for (let k = p.used; k < p.cap; k++) lines.push({ cells: [] });
+    // Footnotes at the bottom of the text area; what doesn't fit goes on to the next page.
+    const room = Math.max(0, p.cap - p.used);
+    const foot = p.foot.slice(0, room);
+    if (p.foot.length > room) this.footCarry.push(...p.foot.slice(room).filter((l, i) => i > 0 || l.cells.length));
+    for (let k = p.used; k < p.cap - foot.length; k++) lines.push({ cells: [] });
+    lines.push(...foot);
     const nBottom = Math.max(0, p.total - p.topLines - p.cap);
     const bottom: PLine[] = [];
     for (let i = 0; i < nBottom; i++) bottom.push({ cells: [] });
@@ -632,8 +838,8 @@ export class PrintFormatter {
  * Format a document for printing: all physical pages of the selected pages,
  * repeated for the number of copies.
  */
-export async function formatDocument(lines: Line[], opts: PrintOptions, env: PrintEnv): Promise<PPage[]> {
-  const f = new PrintFormatter(env, { nondocument: opts.nondocument, merge: opts.merge && !opts.nondocument });
+export async function formatDocument(lines: Line[], opts: PrintOptions, env: PrintEnv, embedded?: ReadonlyMap<string, Embedded>): Promise<PPage[]> {
+  const f = new PrintFormatter(env, { nondocument: opts.nondocument, merge: opts.merge && !opts.nondocument, embedded });
   await f.run(lines);
   const selected = f.pages.filter((p) => pageSelected(opts.pages, p.number));
   const out: PPage[] = [];

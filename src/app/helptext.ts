@@ -194,7 +194,7 @@ joining the next line to this one.
 
 The erased text can be restored with {^U}.`,
 
-  "^U": `{^U}  UNERASE   (or F2)
+  "^U": `{^U}  UNDO   (or F2)
 
 Inserts the text you erased most recently at the cursor, wherever the
 cursor is now. The cursor stays at the start of the restored text.
@@ -362,8 +362,9 @@ press {^KH} to display it first.`,
 
 Writes a copy of the marked block to a file. Type the name of the new file
 and press Enter, or move to a name in the directory with {^X}. If the file
-already exists, WordStar asks whether to overwrite it. The block stays in
-your document.`,
+already exists, WordStar asks: {Y} replaces it, {A} adds the block to the
+end of it, and {N} lets you type another name. The block stays in your
+document.`,
 
   "^KR": `{^KR}  INSERT A FILE
 
@@ -405,13 +406,39 @@ a dollar amount.`,
 
 Changes all the lowercase letters in the marked block to uppercase.
 Press {^K} and then {"} (do not hold Ctrl for the second key).
-This command is not shown on the Block & Save Menu.`,
+`,
 
   "^K'": `{^K'}  BLOCK TO LOWERCASE
 
 Changes all the uppercase letters in the marked block to lowercase.
-Press {^K} and then {'} (do not hold Ctrl for the second key).
-This command is not shown on the Block & Save Menu.`,
+Press {^K} and then {'} (do not hold Ctrl for the second key).`,
+
+  "^K.": `{^K.}  BLOCK TO SENTENCE CASE
+
+Changes the marked block so that the first letter of each sentence is
+uppercase and everything else is lowercase. A sentence starts after a
+period, question mark or exclamation point followed by a space. The word
+{I} on its own stays uppercase. Press {^K} and then {.}.`,
+
+  "^K?": `{^K?}  WORD COUNT
+
+Counts the words and characters in the marked block. If no block is
+marked, counts the whole file. Dot commands and print controls are not
+counted. Press {Esc} to return to editing.`,
+
+  "^KZ": `{^KZ}  SORT BLOCK
+
+Sorts the lines of the marked block. Type {A} for ascending order (A to Z)
+or {D} for descending (Z to A). Spaces come first, then symbols, numbers
+and letters; upper and lower case sort together. With column mode on
+({^KN}), lines are sorted by the text in the marked column, but whole lines
+move.`,
+
+  "^KT": `{^KT}  SAVE AND NAME FILE
+
+Saves the document under a new name and returns to the Opening Menu. The
+file you opened is not changed. Use it to name a Speed Write document, or
+to keep the old version of a file under its own name.`,
 
   "^KS": `{^KS}  SAVE AND RESUME EDITING   (or F9)
 
@@ -432,23 +459,22 @@ settings).`,
 
 Saves the document and leaves WordStar.`,
 
-  "^KQ": `{^KQ}  QUIT WITHOUT SAVING
+  "^KQ": `{^KQ}  ABANDON CHANGES
 
 Abandons the changes made since you last saved and returns to the Opening
-Menu. If you have made changes, WordStar asks first: "Modifications have
-just been made. Are you sure you want to abandon them (Y/N)?" Press {Y} to
+Menu. If you have made changes, WordStar asks first: "Changes have been
+made. Abandon anyway (Y/N)?" Press {Y} to
 throw them away, or {N} to keep editing.`,
 
   "^KP": `{^KP}  PRINT A FILE
 
-Prints a file while you keep editing. WordStar asks whether to merge print,
-then for the name of the document to print and the print options (number
-of copies, pause between pages, form feeds, starting and ending page,
-nondocument, printer). Press Enter to accept each default, or {Esc} to skip
-the remaining questions and start printing.
+Prints a file while you keep editing. Press {P} to print or {M} to merge
+print, then fill in the Print dialog box (see {P} at the Opening Menu) and
+press {F10}.
 
 Printing the file you are editing prints the version last saved on disk.
-Ctrl-PrtSc saves the document first and then asks the print questions.`,
+Ctrl-PrtSc saves the document first and opens the Print dialog box with
+it filled in: press {F10} to print.`,
 
   "^KO": `{^KO}  COPY A FILE
 
@@ -480,44 +506,114 @@ Type the command and press Enter. Where the system does not allow
 WordStar to run commands, a message says so.`,
 
   // ------------------------------------------------------------ ^O
-  "^OL": `{^OL}  SET LEFT MARGIN
+  "^OK": `{^OK}  OPEN/SWITCH WINDOW
 
-Sets the left margin. Type the column number and press Enter, or press {Esc}
-to set the margin at the cursor column. The default is column 1.
+With one document on the screen, asks for the name of a second file and
+splits the screen: your document above, the new one below, with the new
+file's ruler line between them. The cursor goes to the new window.
 
-The new margin is used for this editing session (it is not stored in the
-file); text already typed changes when you align it ({^B} or {^QU}). To
-store a margin in the document, use {.LM} or embed the ruler with {^OO}.`,
+With two windows open, moves the cursor to the other window. The status
+line shows {1} or {2} for the window the cursor is in.
 
-  "^OR": `{^OR}  SET RIGHT MARGIN
+Opening a window on the file you are editing shows the version last saved.
+Save or abandon a window's file ({^KD} {^KS} {^KQ}) to close that window.`,
 
-Sets the right margin. Type the column number and press Enter, or press
-{Esc} to set the margin at the cursor column. The default is column 65.
+  "^OM": `{^OM}  SIZE CURRENT WINDOW
 
-The new margin is used for this editing session (it is not stored in the
-file); text already typed changes when you align it ({^B} or {^QU}). To
-store a margin in the document, use {.RM} or embed the ruler with {^OO}.`,
+Sets the number of lines in the window the cursor is in; the ruler line
+counts as one. Type {0} to give each window the whole screen: the screen
+then changes from one file to the other when you press {^OK}.`,
+
+  "^KA": `{^KA}  COPY BLOCK FROM OTHER WINDOW
+
+Copies the block marked in the other window to the cursor. The copy
+becomes the block in this window.`,
+
+  "^KG": `{^KG}  MOVE BLOCK FROM OTHER WINDOW
+
+Moves the block marked in the other window to the cursor, removing it
+from the other file. The text becomes the block in this window.`,
+
+  "^OA": `{^OA}  AUTO-ALIGN ON/OFF
+
+With auto-align on (the status line shows {Align}), WordStar realigns the
+paragraph you are editing to fit the margins as soon as you stop typing or
+move the cursor to another line. With auto-align off, edited lines are
+left as they are until you press {^B} or {^QU}.
+
+{^OA} turns auto-align off (or on again) for this editing session only.
+Text after {.AW off} is never aligned.`,
+
+  "^OL": `{^OL}  MARGINS & TABS: LEFT MARGIN
+
+Opens the Margins & Tabs dialog box at the left margin.
+
+The Margins & Tabs dialog box shows the settings in effect at the cursor,
+in inches: left, right and paragraph margins, top, bottom, header and
+footer margins, page length, even and odd page offsets, line spacing and
+tab stops. Move between them with {Tab} or {Enter}; typing replaces a
+setting ({^R} brings it back). {F10} or {^K} puts a dot command for each
+change in column 1 above the cursor line ({.lm 1"} {.rm 6"} {.tb ...});
+{^U} or {Esc} cancels. Text is realigned as you edit it, or with {^B}.`,
+
+  "^OR": `{^OR}  MARGINS & TABS: RIGHT MARGIN
+
+Opens the Margins & Tabs dialog box at the right margin.
+
+The Margins & Tabs dialog box shows the settings in effect at the cursor,
+in inches: left, right and paragraph margins, top, bottom, header and
+footer margins, page length, even and odd page offsets, line spacing and
+tab stops. Move between them with {Tab} or {Enter}; typing replaces a
+setting ({^R} brings it back). {F10} or {^K} puts a dot command for each
+change in column 1 above the cursor line ({.lm 1"} {.rm 6"} {.tb ...});
+{^U} or {Esc} cancels. Text is realigned as you edit it, or with {^B}.`,
 
   "^OX": `{^OX}  MARGIN RELEASE
 
 Releases the margins so you can type outside them; the status line shows
 {Mar-Rel}. Press {^OX} again, or press Enter, to return to the margins.`,
 
-  "^OI": `{^OI}  SET TAB STOP
+  "^OI": `{^OI}  MARGINS & TABS: TAB STOPS
 
-Sets a tab stop. Type the column number and press Enter, or press {Esc} to
-set the tab at the cursor column. To set a decimal tab stop (for lining up
-numbers on their decimal points), press {#} before typing the column number
-or pressing {Esc}. Tabs can be set in columns 2 through 254.
+Opens the Margins & Tabs dialog box at the tab stops, to set or clear
+several at once. Type them separated by spaces or commas, in inches (1.5)
+or columns (16); {#} before one makes a decimal tab, for lining numbers up
+on their decimal points. Typing {0} clears all tabs; {^R} brings back the
+tabs there were, to add to them. {F10} puts a {.tb} line in the document.
 
-Regular tabs show as {!} on the ruler line and decimal tabs as {#}. Tabs set
-with {^OI} last for this editing session; use {^OO} to store them.`,
+Regular tabs show as {!} on the ruler line and decimal tabs as {#}.`,
 
-  "^ON": `{^ON}  CLEAR TAB STOP
+  "^ON": `{^ON}  NOTES
 
-Clears a tab stop. Type the column number of the tab and press Enter, press
-{Esc} to clear the tab at the cursor column, or type {A} to clear all tabs.
-To clear a decimal tab stop, press {#} before the column number or {Esc}.`,
+Shows the Notes Menu:
+  {F} footnote      {E} endnote      {A} annotation     {C} comment
+  {I} index entry   {D} display or edit the note at the cursor
+  {G} find a note   {U} align notes  {V} convert a note {L} spell check notes
+A new note is typed in a window at the bottom of the screen; {^KD} puts it
+in the document. The reference shows highlighted in the text ({^OD} shows
+the first words of each note, and comments and index entries). Footnotes
+print at the bottom of the page, endnotes at the end or at {.pe}.
+Footnotes and endnotes are numbered for you ({.f#} and {.e#} set the style);
+delete a reference to delete its note.`,
+
+  "^OZ": `{^OZ}  PARAGRAPH NUMBER
+
+Puts a paragraph number at the cursor. The prompt shows the number before
+it and the new one; press {^S} (or Left) to go up a level, {^D} (or Right)
+to go down a level, and Enter to accept. From 2.1.1 the choices are 2.1.2,
+2.2, 3 and 2.1.1.1. Numbers change by themselves when you add, delete or
+move one. Use {^OZ} on a number to change its level; {Del} deletes it.
+{.p#} sets the starting number and the style: {.p# Z.9.z} gives A, A.1, A.1.a.`,
+
+  "^P.": `{^P.}  DOT LEADER
+
+Fills with periods from the cursor to the next tab stop, as in a table
+of contents: {Chapter one.........12}.`,
+
+  "^P0": `{^P0}  EXTENDED CHARACTERS
+
+Shows the IBM extended characters and their codes. Type a code and press
+Enter to put that character in the text: {21} is §, {20} is ¶, {156} is £.`,
 
   "^OG": `{^OG}  TEMPORARY INDENT
 
@@ -548,12 +644,12 @@ from that line on.`,
 Turns the display of the ruler line on or off. The margins and tabs still
 work when the ruler is not shown.`,
 
-  "^OS": `{^OS}  LINE SPACING
+  "^OS": `{^OS}  MARGINS & TABS: LINE SPACING
 
-Sets the line spacing. Type a number from 1 to 9 and press Enter: 1 is
-single spacing, 2 double, and so on. When the spacing is not 1, the status
-line shows {Spacing-n}. Each time you press Enter, n lines are entered;
-{^N} always enters one. Existing text changes when you align it.`,
+Opens the Margins & Tabs dialog box at the line spacing. Type a number
+from 1 to 9: 1 is single spacing, 2 double, and so on. {F10} puts a {.ls}
+line in the document. When the spacing is not 1, the status line shows
+{LinSp-n}.`,
 
   "^OC": `{^OC}  CENTER LINE   (or Shift-F2)
 
@@ -838,7 +934,10 @@ character and press Enter.`,
 
 Moves the cursor to a page. Type the page number and press Enter. Going
 forward, the cursor goes to the first line of the page; going back, to the
-last line of the page. In nondocuments, {^QI} goes to a line number.`,
+last line of the page. In nondocuments, {^QI} goes to a line number.
+
+Type {+} or {-} before the number to move forward or back that many pages
+(or lines): {+2} moves forward two pages. {+} or {-} alone moves one.`,
 
   "^Q?": `{^Q?}  CHARACTER COUNT
 
@@ -1109,6 +1208,22 @@ help levels 0 and 1 it is created without asking).
 Documents use word wrap, margins, page breaks, print controls and dot
 commands. Use {N} for program files and other plain text.`,
 
+  "OPEN:S": `{S}  SPEED WRITE
+
+Opens a new, unnamed document so you can start typing at once. WordStar
+asks for a filename when you save the document ({^KS}, {^KD}, {^KX} or
+{^KT}).`,
+
+  "OPEN:W": `{W}  SETTINGS
+
+BreckStar's settings: screen size, colours and fonts, keyboard, file
+formats and defaults. {F12} opens them from anywhere.`,
+
+  "OPEN:A": `{A}  ADDITIONAL
+
+In WordStar, this menu started MailList and TelMerge. BreckStar has
+neither; press {S} here for BreckStar's settings (also F12).`,
+
   "OPEN:N": `{N}  OPEN A NONDOCUMENT
 
 Opens a nondocument (plain ASCII text) file for editing: program files,
@@ -1119,13 +1234,15 @@ indent on and off. {^QI} goes to a line number.`,
 
   "OPEN:P": `{P}  PRINT A FILE
 
-Prints a document. Type the name of the file and press Enter. WordStar then
-asks the print questions; press Enter to accept each default, or {Esc} to
-skip the rest and start printing:
-  Number of copies?     Pause between pages?    Use form feeds?
-  Starting page?        Ending page?            Nondocument?
-  Name of printer?
-If printing is in progress, {P} shows the Printing screen instead.`,
+Prints a document from the Print dialog box. The file you last edited or
+printed is filled in; type another name or press {^X} to choose one from
+the directory. Move between the answers with {Tab} or {Enter} ({Shift-Tab}
+or {^E} to go back) and change any you like:
+  File                  Page numbers ({A}ll, or 1-3,5,7)
+  All/even/odd pages    Printer name          Redirect output to
+  Pause between pages   Use form feeds        Nondocument
+  Number of copies
+Press {F10} or {^K} to print, {^U} or {Esc} to cancel.`,
 
   "OPEN:M": `{M}  MERGE PRINT A FILE
 
@@ -1133,7 +1250,7 @@ Merge prints a master document: prints one copy for each record of a data
 file, filling in variables ({&name&}) with the data. The master document
 uses dot commands such as {.DF} (data file), {.RV} (read variables), {.AV}
 (ask for a value), {.SV} (set a value) and {.IF} (conditions); see {^J .}.
-The print questions are the same as for {P}.`,
+The Print dialog box is the same as for {P}; File is the master document.`,
 
   "OPEN:I": `{I}  INDEX A DOCUMENT
 

@@ -150,6 +150,17 @@ export class Doc {
     return this.lines.length;
   }
 
+  private sized = { version: -1, size: 0 };
+  /** Characters in the document, counting a line end as two (CR LF), as on disk. */
+  size(): number {
+    if (this.sized.version !== this.version) {
+      let n = 0;
+      for (const l of this.lines) n += l.text.length + (l.end === "eof" ? 0 : 2);
+      this.sized = { version: this.version, size: n };
+    }
+    return this.sized.size;
+  }
+
   line(i: number): Line {
     return this.lines[i];
   }

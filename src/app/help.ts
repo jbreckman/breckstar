@@ -8,7 +8,7 @@ import type { App } from "./app";
 import type { Editor } from "./editor";
 import { keyLetter } from "./keys";
 import { HELP } from "./helptext";
-import { BoxPanel, editField, Field, PROMPT_HELP, PromptPanel, StackPanel, TextPanel, type Panel } from "./ui";
+import { BoxPanel, centerPad, editField, Field, StackPanel, TextPanel, type Panel } from "./ui";
 
 /** Lines shown under the Edit Menu by ^J. */
 const EDIT_HELP_INTRO = [
@@ -115,28 +115,40 @@ async function showKey(app: App, id: string, returnTo?: string): Promise<boolean
   return true;
 }
 
-/** The ^J ^J / J J help-level question. Changes the level for this session only. */
+/**
+ * The ^J ^J / J J help-level box (Release 5, manual p. 62). Changes the
+ * level for this session only; the default is on the settings screen.
+ */
 export async function chooseHelpLevel(app: App): Promise<void> {
-  const before = [
-    "  {3}  All menus and prompts are displayed.",
-    "  {2}  The Edit Menu is not displayed; submenus and prompts are displayed.",
-    "  {1}  No menus are displayed; some prompts are displayed.",
-    "  {0}  No menus are displayed; some prompts are displayed; the status line",
-    "       is not displayed.",
-    "",
-    `The help level is now ${app.helpLevel}.`,
+  const field = new Field("");
+  // Box rows start at screen column 1: the digits are in column 24, the answer in 27.
+  const rows = () => [
+    "                       {4}  Pull-down menus",
+    " Choose a new help     {3}  Classic menus--all menus on",
+    " level or press Esc    {2}  Classic menus--Edit menu off, submenus on",
+    " to cancel.            {1}  All menus off, confirmations off",
+    "                       {0}  Function key labels off, allow hidden block changes",
+    ` Current help level:   {${app.helpLevel}}`,
   ];
+  const box = new BoxPanel("HELP LEVEL", rows);
+  const panel: Panel = {
+    height: () => box.height(),
+    draw: (fb: Framebuffer, row: number) => {
+      box.draw(fb, row);
+      field.draw(fb, row + 6, 27 + centerPad(fb.cols));
+    },
+  };
   for (;;) {
-    const field = new Field("");
-    const panel = new PromptPanel("What help level do you want?", field, app.helpLevel >= 2 ? PROMPT_HELP : [], before);
-    const r = await app.withPanel(panel, () => editField(app.input, field, { maxLength: 1 }, app));
+    field.value = "";
+    field.cursor = 0;
+    const r = await app.withPanel(panel, () => editField(app.input, field, { maxLength: 1, single: true }, app));
     if (r.kind !== "ok") return;
     const v = r.value.trim();
-    if (/^[0-3]$/.test(v)) {
-      app.helpLevel = Number(v);
+    if (/^[0-4]$/.test(v)) {
+      app.setHelpLevel(Number(v));
       return;
     }
-    await app.message("Only help levels 3, 2, 1, or 0 are valid.");
+    app.beep();
   }
 }
 

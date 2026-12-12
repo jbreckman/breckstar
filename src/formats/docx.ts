@@ -212,7 +212,7 @@ export async function richToDocx(doc: RichDoc): Promise<Uint8Array> {
     XML_DECL +
     '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" ' +
     'xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">' +
-    "<Application>WordStar 4</Application></Properties>";
+    "<Application>BreckStar</Application></Properties>";
 
   const zip = new JSZip();
   zip.file("[Content_Types].xml", contentTypes);

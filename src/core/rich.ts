@@ -50,6 +50,8 @@ export interface RichParagraph {
   /** Hard line breaks inside the paragraph are represented as separate paragraphs, never here. */
   /** Optional screenplay element type (used by FDX import/export). */
   scriptType?: ScriptElementType;
+  /** Lay out with this paragraph's own geometry, not the standard one for its scriptType. */
+  exactGeometry?: boolean;
 }
 
 export interface PageSetup {

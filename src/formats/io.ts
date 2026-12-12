@@ -16,6 +16,7 @@ import {
 } from "../core/wsfile";
 import { docxToRich, richToDocx } from "./docx";
 import { fdxToRich, richToFdx } from "./fdx";
+import { type FdxSource, loadFdx, mergeFdx, sourceToView } from "./fdx-source";
 import { richToHtml } from "./html";
 import { richToRtf, rtfToRich } from "./rtf";
 import { richToText } from "./text";
@@ -32,6 +33,8 @@ export interface Loaded {
   blobs: Map<string, Uint8Array>;
   /** Something the user should know about the conversion. */
   warning?: string;
+  /** The original Final Draft file, kept so saving changes only what was edited. */
+  fdx?: FdxSource | null;
 }
 
 export interface SaveOptions {
@@ -39,6 +42,8 @@ export interface SaveOptions {
   blobs: Map<string, Uint8Array>;
   highBitWordEnds: boolean;
   title: string;
+  /** For .FDX: the file as opened (see fdx-source.ts). */
+  fdx?: FdxSource | null;
 }
 
 /** File kind from a file name's extension. Unknown/no extension => WordStar. */
@@ -183,8 +188,15 @@ export async function loadDocument(bytes: Uint8Array, name: string): Promise<Loa
         throw new Error("That file is a Microsoft Word .DOC file; save it as .DOCX or RTF first.");
       }
       return fromRich(await docxToRich(bytes), kind);
-    case "fdx":
-      return fromRich(fdxToRich(decodeString(bytes)), kind);
+    case "fdx": {
+      const xml = decodeString(bytes);
+      const { lines, source } = loadFdx(xml);
+      if (!source) return fromRich(fdxToRich(xml), kind);
+      const loaded: Loaded = { lines, kind, header: null, blobs: new Map(), fdx: source };
+      const w = replacedWarning(countUnrepresentable(sourceToView(source)));
+      if (w) loaded.warning = w;
+      return loaded;
+    }
     case "html":
       return fromRich(htmlToRich(decodeString(bytes)), kind);
   }
@@ -226,7 +238,7 @@ export async function saveDocument(lines: Line[], kind: FileKind, opts: SaveOpti
     case "docx":
       return richToDocx(rich());
     case "fdx":
-      return enc.encode(richToFdx(rich()));
+      return enc.encode(opts.fdx ? mergeFdx(opts.fdx, lines) : richToFdx(rich()));
     case "html":
       return enc.encode(richToHtml(rich(), opts.title));
   }

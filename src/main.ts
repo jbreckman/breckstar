@@ -7,7 +7,7 @@ import { App } from "./app/app";
 import { Editor } from "./app/editor";
 import { openingMenu } from "./app/opening";
 import { settingsScreen } from "./app/settings-ui";
-import type { Key } from "./app/keys";
+import { type Key, pcNames } from "./app/keys";
 import { F_BRIGHT } from "./screen/framebuffer";
 import { TouchControls } from "./touch";
 
@@ -64,12 +64,13 @@ async function main() {
 
   const browser = host.kind === "browser";
   window.addEventListener("keydown", (e) => {
-    const { keys, prevent } = app.keyMapper.down(e);
+    const { keys, prevent, pc } = app.keyMapper.down(e);
     // In a browser, reading the clipboard needs the paste event (no permission prompt).
     if (browser && keys.length === 1 && keys[0] === "Paste") return;
     if (prevent) e.preventDefault();
     touch.noteKeydown(keys);
-    for (const k of keys) app.typeKey({ k: touch.filter(k) });
+    const names = pc ? pcNames(pc, keys) : [];
+    keys.forEach((k, i) => app.typeKey(names[i] === undefined ? { k: touch.filter(k) } : { k, name: names[i] }));
   });
   window.addEventListener("keyup", (e) => {
     for (const k of app.keyMapper.up(e)) app.typeKey({ k });
@@ -106,7 +107,8 @@ async function main() {
   });
   host.onCloseRequest(() => {
     const ed = app.view instanceof Editor ? app.view : null;
-    if (!ed || !ed.doc.modified) return true;
+    const eds = app.windows?.eds ?? (ed ? [ed] : []);
+    if (!eds.some((e) => e.doc.modified)) return true;
     // Electron: ask inside WordStar; a browser shows its own "leave page?" dialog.
     if (host.kind === "electron") app.pushKey({ k: "CloseRequest" });
     return false;
@@ -127,7 +129,7 @@ async function main() {
     if (!browser || !ended) return;
     app.view = {
       draw(fb) {
-        fb.text(0, 0, "WordStar has ended.", F_BRIGHT);
+        fb.text(0, 0, "BreckStar has ended.", F_BRIGHT);
         fb.text(2, 0, "Press any key to start WordStar again.");
         fb.setCursor(3, 0, true);
       },
@@ -139,5 +141,5 @@ async function main() {
 
 main().catch((e) => {
   console.error(e);
-  document.body.textContent = "WordStar could not start: " + (e instanceof Error ? e.message : String(e));
+  document.body.textContent = "BreckStar could not start: " + (e instanceof Error ? e.message : String(e));
 });

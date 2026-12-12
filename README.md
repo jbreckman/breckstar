@@ -1,10 +1,10 @@
-# WordStar 4
+# BreckStar
 
-A recreation of WordStar Professional Release 4 (1987) that runs as a desktop
+BreckStar is a recreation of WordStar Professional Release 5 (1988) that runs as a desktop
 app (Electron, macOS / Windows / Linux) and in a web browser. The screens,
-menus, messages and keystrokes follow the WordStar 4 manual. It opens and
-saves WordStar files, Final Draft (.fdx), RTF, Word (.docx), HTML and plain
-text.
+menus, dialog boxes, messages and keystrokes follow the Release 5 manual. It
+opens and saves WordStar files, Final Draft (.fdx), RTF, Word (.docx), HTML
+and plain text.
 
 ## Running it
 
@@ -26,22 +26,46 @@ can be served from any web server.
 
 ## Using it
 
-It starts at the Opening Menu. `D` opens (or creates) a document and `N` a
-nondocument. Everything after that is WordStar 4: `^K` block & save, `^O`
+It starts at the Opening Menu. `D` opens (or creates) a document, `S` starts
+a new one with Speed Write (it is named when you save it), and `N` opens a
+nondocument. Everything after that is WordStar 5: `^K` block & save, `^O`
 onscreen format, `^P` print controls, `^Q` quick functions, `^J` help, and
 `Esc` shorthand. `^KD` saves and returns to the Opening Menu, and `X` exits.
+`W` opens the settings.
+
+The help level starts at 2 (no Edit Menu, menus after a pause); `^JJ`
+changes it.
+
+Release 5 features include:
+
+- **Auto-align:** paragraphs realign as you type (`^OA` turns it off).
+- **Windows:** `^OK` opens a second file below the first or moves between
+  them, `^OM` sizes a window, `^KA` / `^KG` copy or move a block from the
+  other window.
+- **Notes:** `^ON` makes footnotes, endnotes, annotations, comments and
+  index entries, typed in a window at the bottom of the screen. They are
+  numbered for you (`.f#`, `.e#`), print at the foot of the page or at the
+  end (`.pe`, `.cv`), and are saved in WordStar 5's own format.
+- **Paragraph numbers** (`^OZ`, `.p#`) and **line numbers** (`.l#`).
+- **Dialog boxes:** Print (`P`, `^KP`) and Margins & Tabs (`^OL`, `^OR`,
+  `^OI`, `^OS`), which put dot commands such as `.lm 1"` in the text.
+  Dot commands take inches (`.rm 6.5"`) and relative values (`.lm +.5"`).
+- **Block commands:** word count (`^K?`), sort (`^KZ`), sentence case
+  (`^K.`), save as (`^KT`), and appending with `^KW`.
+- **Print controls:** dot leaders (`^P.`) and the extended character menu
+  (`^P0`).
 
 ### Keys that are not in WordStar
 
 | Key | What it does |
 | --- | --- |
-| F12 | Settings screen (also `S` at the Opening Menu, and *Settings…* in the macOS app menu) |
+| F12 | Settings screen (also `W` at the Opening Menu, and *Settings…* in the macOS app menu) |
 | F11 | Full screen |
 | Cmd/Ctrl + `=` and `-` | Bigger / smaller characters |
 | Cmd+C, Cmd+V (Mac); Ctrl+Ins, Shift+Ins | Copy the marked block to the clipboard; paste (can be turned off in settings) |
 | Alt + numpad digits | Type any IBM PC character by its code, as on a PC |
 
-The PC keys map the way WordStar 4 mapped them on an IBM PC. The arrows are
+The PC keys map the way WordStar 5 mapped them on an IBM PC. The arrows are
 `^E ^X ^S ^D`. PgUp and PgDn are `^R ^C`. Home and End are `^QS ^QD`.
 Ctrl-Home and Ctrl-End are `^QR ^QC`. Ins is `^V`, Del is Del, Backspace is
 `^H`, and Tab is `^I`.
@@ -50,23 +74,24 @@ Ctrl-Home and Ctrl-End are `^QR ^QC`. Ins is `^V`, Del is Del, Backspace is
 
 SmartKey 3.2 (FBN Software, 1982) was a CP/M program that sat between the
 keyboard and WordStar and let you redefine any key as a string of
-keystrokes. It is built in and on by default. Its escape character is `~`:
-SmartKey shipped with ESC, but WordStar needs ESC, as SmartKey's manual
-itself warns.
+keystrokes. It is built in and on by default. Its escape character is
+`` ` ``: press it to start a definition and again to finish it. SmartKey
+shipped with ESC, but WordStar needs ESC, as SmartKey's manual itself warns.
+Function keys and control keys can be defined and used inside definitions.
 
 | Type | What it does |
 | --- | --- |
-| `~` key definition `~` | Defines the key. `~@Sincerely,^M~` makes `@` type "Sincerely," and Enter. |
-| `~` key `~` | Returns the key to normal |
-| `~~` | Switches between ASCII and HEX entry. In HEX, `~\12h~` makes `\` a `^R`. |
+| <code>&#96;</code> key definition <code>&#96;</code> | Defines the key. <code>&#96;@Sincerely,^M&#96;</code> makes `@` type "Sincerely," and Enter. |
+| <code>&#96;</code> key <code>&#96;</code> | Returns the key to normal |
+| <code>&#96;&#96;</code> | Switches between ASCII and HEX entry. |
 
 - **The echo line:** while you type a definition, it is echoed on the line
   under the cursor, as SmartKey did. Control keys show as `^M`.
 - **Definitions:** they are not recursive, they share SmartKey's 509 bytes,
   and they are kept with the settings.
-- **The escape character:** while SmartKey is on, `~` can't be typed. To type
-  one, give another key its code in HEX mode: ``~~ ~`7Eh~ ~~`` makes `` ` ``
-  type `~`. Or change the escape character, or turn SmartKey off.
+- **The escape character:** while SmartKey is on, `` ` `` can't be typed. To
+  type one, give another key its code in HEX mode, change the escape
+  character, or turn SmartKey off.
 
 Settings `Z` opens SmartKey's FIXKEY menu:
 
@@ -117,7 +142,7 @@ The file type is chosen by the extension:
 
 | Extension | Saved as |
 | --- | --- |
-| none, or any other | WordStar 4 document (soft returns, print controls, dot commands) |
+| none, or any other | WordStar document (soft returns, print controls, dot commands, and Release 5 notes and paragraph numbers) |
 | `.fdx` | Final Draft. Screenplay elements (scene heading, action, character, dialogue, parenthetical, transition) are recognised from their margins. |
 | `.rtf`, `.docx`, `.htm`/`.html`, `.txt` | That format, with bold, underline, italics, strikeout, centring, justification and page breaks carried across |
 
@@ -156,7 +181,10 @@ The screen shrinks to stay above the on-screen keyboard.
 
 ### Printing
 
-At the `Name of printer?` question:
+`P` at the Opening Menu, or `^KP` then `P` while editing, opens the Print
+dialog box: file, pages (`All` or `1-3,5`), all/even/odd pages, printer,
+where to send the output, pausing, form feeds, nondocument and copies.
+`F10` prints. The printers are:
 
 | Printer | Output |
 | --- | --- |
@@ -166,7 +194,7 @@ At the `Name of printer?` question:
 | `PRVIEW` | A formatted preview you can open in the editor |
 | `XTRACT` | Text without headers, footers or page breaks |
 
-`ASCII>name` sends the output to a file. Merge printing (`M`), `.AV` / `.DF`
+*Redirect output to* sends the output to a file. Merge printing (`M`), `.AV` / `.DF`
 / `.RV` / `.IF` and the other merge commands, index (`I`) and table of
 contents (`T`) are supported.
 
@@ -195,6 +223,13 @@ anyway* in the SmartScreen warning.
 
 - **Added:** the settings screen, zoom, themes, clipboard keys, SmartKey
   and the modern file formats.
+- **Not in the manual's pictures:** the classic `^K`, `^O`, `^P`, `^Q` and
+  Notes menus of Release 5 are not shown in its manual. They are Release 4's
+  menus with the new commands added. The note window, the `^OZ`, `^ONG` and
+  `^ONV` prompts and the `^P0` menu are reconstructions too.
+- **Left out:** TelMerge and electronic mail, PC-Outline, printer
+  installation, fonts and colours for particular printers (`^P=`, `^P-`,
+  `^P?`, `^P!`), and the pull-down menus of help level 4.
 - **Messages and help:** text the manual doesn't quote was written in
   WordStar's style. This covers some prompts, the help screens, and the
   Opening Menu `?` screen.
@@ -202,9 +237,9 @@ anyway* in the SmartScreen warning.
   keys and their labels can be changed (settings, `O`).
 - **Hardware features:** the printer drivers, the serial number and the
   floppy-disk prompts have no modern equivalent and are left out.
-- **Print formatting:** proportional fonts, microjustification, `.BP`, `.LQ`,
-  `.BN`, `.SR`, `.X*` and the 4000-character merge limit are accepted but
-  have no effect.
+- **Print formatting:** proportional fonts, microjustification, newspaper
+  columns (`.co`), `.BP`, `.LQ`, `.BN`, `.SR`, `.X*` and the 4000-character
+  merge limit are accepted but have no effect.
 
 ## Credits and licences
 

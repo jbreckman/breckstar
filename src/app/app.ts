@@ -8,6 +8,7 @@ import { Renderer } from "../screen/renderer";
 import { fontById } from "../screen/fonts";
 import { themeById } from "../screen/themes";
 import type { Host } from "../platform/types";
+import type { Windows } from "./windows";
 import { Input } from "./input";
 import { KeyMapper, type Key } from "./keys";
 import { mergeSettings, type Settings } from "./settings";
@@ -26,7 +27,6 @@ import {
   type PromptResult,
 } from "./ui";
 
-export const PROGRAM_TITLE = "WordStar Professional Release 4";
 
 /** Something that draws the whole screen (the Opening Menu or the editor). */
 export interface View {
@@ -40,6 +40,8 @@ export class App {
   settings!: Settings;
   keyMapper!: KeyMapper;
   view: View | null = null;
+  /** The editing session's windows (^OK), while a document is open. */
+  windows: Windows | null = null;
   /** Panel shown under the status line (prompt, message, menu), if any. */
   panel: Panel | null = null;
   /** Command letters shown at the left of the status line ("QA", "K"). */
@@ -147,6 +149,12 @@ export class App {
     this.renderer.schedule();
   }
 
+  /** Change the help level for this session (4 = pull-down menus). */
+  setHelpLevel(n: number) {
+    this.helpLevel = Math.max(0, Math.min(4, Math.round(n)));
+    this.redraw();
+  }
+
   /** Feed a key into WordStar's input queue. */
   pushKey(k: Key) {
     this.input.push(k);
@@ -181,9 +189,8 @@ export class App {
   /** Draw the reverse-video status line used outside the editor. */
   drawTitleStatus(fb: Framebuffer, right = "") {
     fb.fill(0, 0, fb.cols, 32, F_REVERSE);
+    // WordStar 5's classic Opening screen has an empty bar here (manual p. 63).
     fb.text(0, 0, this.cmd.slice(0, 2), F_REVERSE);
-    const t = PROGRAM_TITLE;
-    fb.text(0, Math.max(3, Math.floor((fb.cols - t.length) / 2)), t, F_REVERSE);
     if (right) fb.text(0, fb.cols - right.length - 1, right, F_REVERSE);
   }
 
@@ -254,7 +261,7 @@ export class App {
    * Ask for a line of text. `before` lines explain the question (help level
    * 2-3); file prompts show the directory under the help lines.
    */
-  async prompt(question: string, opts: PromptOptions & { before?: string[]; file?: boolean } = {}): Promise<PromptResult> {
+  async prompt(question: string, opts: PromptOptions & { before?: string[]; file?: boolean; above?: Panel } = {}): Promise<PromptResult> {
     const field = new Field(opts.initial ?? "");
     const showHelp = this.helpLevel >= 2;
     const help = showHelp ? (opts.file && this.directoryOn ? FILE_PROMPT_HELP : PROMPT_HELP) : [];
@@ -276,6 +283,7 @@ export class App {
       };
       panel = new StackPanel([pp, dirPanel]);
     }
+    if (opts.above) panel = new StackPanel([opts.above, panel]);
     return this.withPanel(panel, () => editField(this.input, field, { ...opts, directory: dir }, this));
   }
 

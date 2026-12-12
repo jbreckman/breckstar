@@ -1,139 +1,257 @@
 import { describe, expect, it } from "vitest";
-import { defaultSettings } from "../src/app/settings";
-import { SmartKey, readDefFile, showDefinition, writeDefFile } from "../src/app/smartkey";
+import { defaultSettings, mergeSettings } from "../src/app/settings";
+import { CAPACITY, SmartKey, defsFromCodes, defsToCodes, readDefFile, showDefinition, writeDefFile } from "../src/app/smartkey";
+import type { Key } from "../src/app/keys";
+import { cp437ToUnicode } from "../src/core/cp437";
 
-function setup(opts: { leadIn?: string } = {}) {
+/** A screen to draw SmartKey's window on. */
+function screen(rows = 25, cols = 80) {
+  const cells = Array.from({ length: rows }, () => new Array<string>(cols).fill(" "));
+  const attrs = Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
+  const fb = {
+    rows,
+    cols,
+    cursor: { row: 0, col: 0 },
+    fill(r: number, c: number, n: number, ch: number, f: number) {
+      for (let i = 0; i < n; i++) {
+        cells[r][c + i] = cp437ToUnicode(ch);
+        attrs[r][c + i] = f;
+      }
+    },
+    text(r: number, c: number, s: string, f: number) {
+      [...s].forEach((ch, i) => {
+        if (c + i < cols) {
+          cells[r][c + i] = ch;
+          attrs[r][c + i] = f;
+        }
+      });
+      return c + s.length;
+    },
+    setCursor(r: number, c: number) {
+      fb.cursor = { row: r, col: c };
+    },
+    line: (r: number) => cells[r].join("").trimEnd(),
+    attr: (r: number, c: number) => attrs[r][c],
+  };
+  return fb;
+}
+
+function setup() {
   const settings = defaultSettings("mac");
-  if (opts.leadIn) settings.smartKeyLeadIn = opts.leadIn.charCodeAt(0);
-  const out: string[] = [];
+  const out: Key[] = [];
   let saves = 0;
   const sk = new SmartKey({
     settings,
-    pushKey: (k) => out.push(k.k),
+    pushKey: (k) => out.push(k),
     redraw: () => {},
     beep: () => {},
     saveSettings: async () => void saves++,
     cursorRow: () => 5,
     rows: () => 25,
   });
-  /** Type keys: single characters, or tokens in angle brackets (<^M>, <Esc>, <F1>). */
+  /**
+   * Type keys: characters, or tokens in angle brackets: <^K>, <F5>, <S-F3>,
+   * <Del>, <Esc>, and PC keys by name as the keyboard sends them: <Enter> (^M),
+   * <BkSp> (^H), <Home> (^Q E) ...
+   */
+  const PC: Record<string, string[]> = { Enter: ["^M"], BkSp: ["^H"], Tab: ["^I"], Up: ["^E"], Home: ["^Q", "E"], End: ["^Q", "X"] };
   const type = (s: string) => {
-    for (const m of s.matchAll(/<([^>]+)>|(.)/gs)) sk.feed({ k: m[1] ?? m[2] });
+    for (const m of s.matchAll(/<([^>]+)>|(.)/gs)) {
+      const t = m[1] ?? m[2];
+      if (m[1] && PC[t]) PC[t].forEach((k, i) => sk.feed({ k, name: i === 0 ? t : "" }));
+      else sk.feed({ k: t });
+    }
   };
-  const take = () => out.splice(0).join("");
+  const take = () => out.splice(0).map((k) => k.k).join(" ");
   return { sk, settings, type, take, saves: () => saves };
 }
 
-describe("SmartKey", () => {
-  it("is on by default with ~ as the escape character", () => {
+describe("SmartKey II Plus", () => {
+  it("is on by default: ` defines keys, ~ is the supershift key", () => {
     const s = defaultSettings("mac");
     expect(s.smartKey).toBe(true);
-    expect(s.smartKeyEscape).toBe(0x7e);
-    expect(s.smartKeyLeadIn).toBe(-1);
+    expect(s.smartKeyEscape).toBe("`".charCodeAt(0));
+    expect(s.smartKeyLeadIn).toBe("~".charCodeAt(0));
   });
 
   it("passes keys through until something is defined", () => {
     const { type, take } = setup();
-    type("abc<^K><Esc><Del><F1>");
-    expect(take()).toBe("abc^KEscDelF1");
+    type("ab<^K><Esc><Del><F1><Enter>");
+    expect(take()).toBe("a b ^K Esc Del F1 ^M");
   });
 
-  it("defines a key (the manual's ED 'Page' macro) and sends nothing while defining", () => {
-    const { type, take, settings, saves } = setup();
-    type("~@15T15L<^M>~");
-    expect(take()).toBe("");
-    expect(showDefinition(0x40, settings.smartKeyDefs["64"])).toBe("@ 15T15L^M");
+  it("defines a key with ` key definition ` (the photo: / types andy, two Enters, F5, two Dels)", () => {
+    const { type, take, settings, saves, sk } = setup();
+    type("`/andy<Enter><Enter><F5><Del><Del>");
+    expect(take()).toBe(""); // nothing reaches WordStar while defining
+    expect(sk.promptText()).toBe("Define </> to <andy[Enter][Enter][F5][Del][Del]");
+    type("`");
+    expect(sk.defining).toBe(false);
     expect(saves()).toBe(1);
-    type("x@y");
-    expect(take()).toBe("x15T15L^My");
+    expect(settings.smartKeyDefs["/"]).toEqual([
+      { k: "a" }, { k: "n" }, { k: "d" }, { k: "y" },
+      { k: "^M", n: "Enter" }, { k: "^M", n: "Enter" }, { k: "F5" }, { k: "Del" }, { k: "Del" },
+    ]);
+    // Played back: the keys go to WordStar (F5 then does what F5 does there).
+    type("x/y");
+    expect(take()).toBe("x a n d y ^M ^M F5 Del Del y");
   });
 
-  it("defines / as a tab and removes a definition with <esc><key><esc>", () => {
-    const { type, take } = setup();
-    type("~/<^I>~/");
-    expect(take()).toBe("^I");
-    type("~/~/");
-    expect(take()).toBe("/");
-    type("~*~*");
-    expect(take()).toBe("*");
+  it("puts control keys and named PC keys in definitions, and shows them", () => {
+    const { type, take, sk } = setup();
+    type("`<F9><^K>d<Home>end<BkSp><S-F3><A-F2><C-F10>");
+    expect(sk.promptText()).toBe("Define <[F9]> to <[^K]d[Home]end[BkSp][Shift-F3][Alt-F2][^F10]");
+    type("`<F9>");
+    expect(take()).toBe("^K d ^Q E e n d ^H S-F3 A-F2 C-F10");
   });
 
-  it("<esc><key><key><esc> also returns a key to its own code", () => {
+  it("defines function keys, control keys and PC keys themselves", () => {
     const { type, take, settings } = setup();
-    type("~qhello~~qq~q");
+    type("`<F5>hello`");
+    type("`<^R>world`");
+    type("`<Home>top`");
+    expect(Object.keys(settings.smartKeyDefs).sort()).toEqual(["F5", "^R", "{Home}"]);
+    type("<F5><^R><Home>");
+    expect(take()).toBe("h e l l o w o r l d t o p");
+    // Enter (^M from the Enter key) and Ctrl-M are different keys to SmartKey.
+    type("`<Enter>E`<^M><Enter>");
+    expect(take()).toBe("^M E");
+  });
+
+  it("shows its window at the bottom of the screen while defining", () => {
+    const { type, sk } = setup();
+    const fb = screen();
+    sk.drawOverlay(fb);
+    expect(fb.line(20)).toBe(""); // nothing while idle
+    type("`");
+    sk.drawOverlay(fb);
+    expect(fb.line(20)).toMatch(/^ SmartKey II Plus IBM-PC v2\.1A +\. +SMART=` +SS=~ +30000$/);
+    expect(fb.line(20).indexOf("SMART=")).toBe(42);
+    expect(fb.line(20).indexOf("SS=~")).toBe(57);
+    expect(fb.line(21)).toBe("═".repeat(80)); // a double rule under the banner
+    expect(fb.attr(20, 0)).not.toBe(0); // reverse video
+    expect(fb.attr(23, 40)).not.toBe(0); // the panel too
+    expect(fb.cursor).toEqual({ row: 22, col: 0 });
+    type("/ab<Enter>");
+    sk.drawOverlay(fb);
+    expect(fb.line(22)).toBe("Define </> to <ab[Enter]");
+    expect(fb.cursor).toEqual({ row: 22, col: "Define </> to <ab[Enter]".length });
+  });
+
+  it("wraps a long definition over the panel's rows", () => {
+    const { type, sk } = setup();
+    const fb = screen();
+    type("`q" + "x".repeat(150));
+    sk.drawOverlay(fb);
+    expect(fb.line(22).length).toBe(79);
+    expect(fb.line(24)).toMatch(/^x+$/);
+  });
+
+  it("returns a key to its own meaning with ` key `", () => {
+    const { type, take, settings } = setup();
+    type("`/<^I>`/");
+    expect(take()).toBe("^I");
+    type("`/`/");
+    expect(take()).toBe("/");
+    expect(settings.smartKeyDefs["/"]).toBeUndefined();
+    // Defining a key as itself does the same.
+    type("`qhello``qq`q");
     expect(take()).toBe("q");
-    expect(settings.smartKeyDefs["113"]).toBeUndefined();
   });
 
   it("is not recursive", () => {
     const { type, take } = setup();
-    type("~@Englebert~~#@@~#");
-    expect(take()).toBe("@@");
+    type("`@Englebert``#@@`#");
+    expect(take()).toBe("@ @");
   });
 
   it("redefining a key replaces the old definition", () => {
     const { type, take } = setup();
-    type("~aone~~atwo~a");
-    expect(take()).toBe("two");
+    type("`aone``atwo`a");
+    expect(take()).toBe("t w o");
   });
 
-  it("toggles hex mode with <esc><esc> and reads hex definitions (\\ = DC2)", () => {
-    const { sk, type, take, settings } = setup();
-    type("~~");
-    expect(sk.hex).toBe(true);
-    type("~\\12h~");
-    expect(settings.smartKeyDefs["92"]).toEqual([0x12]);
-    // Only the last two hex digits before the delimiter count; values over 7F are ignored.
-    type("~!1234 FF 41.~");
-    expect(settings.smartKeyDefs["33"]).toEqual([0x34, 0x41]);
-    type("~~");
-    expect(sk.hex).toBe(false);
-    type("\\!");
-    expect(take()).toBe("^R4A");
+  it("`` types a backtick", () => {
+    const { type, take, sk } = setup();
+    type("a``b");
+    expect(take()).toBe("a ` b");
+    expect(sk.defining).toBe(false);
   });
 
-  it("the escape character itself cannot be typed while SmartKey is on", () => {
-    const { type, take, settings } = setup();
-    type("a~");
-    expect(take()).toBe("a");
+  it("supershift: ~a is a different key from a, and ~~ types ~", () => {
+    const { type, take, settings, sk } = setup();
+    type("`~apqr`");
+    expect(settings.smartKeyDefs["~a"]).toEqual([{ k: "p" }, { k: "q" }, { k: "r" }]);
+    type("a~ab~~");
+    expect(take()).toBe("a p q r b ~");
+    // Supershifted function keys too.
+    type("`~<F5>zap`");
+    expect(sk.promptText()).toBe("");
+    type("<F5>~<F5>");
+    expect(take()).toBe("F5 z a p");
+    // A supershifted key with no definition is the key.
+    type("~x");
+    expect(take()).toBe("x");
+  });
+
+  it("shows a supershifted key being defined", () => {
+    const { type, sk } = setup();
+    type("`~");
+    expect(sk.promptText()).toBe("Define <~");
+    type("<F2>u");
+    expect(sk.promptText()).toBe("Define <~[F2]> to <u");
+  });
+
+  it("does not take the SMART key while SmartKey is off, nor program keys", () => {
+    const { type, take, settings, sk } = setup();
     settings.smartKey = false;
-    type("~");
-    expect(take()).toBe("~");
-  });
-
-  it("uses a lead-in character to tag keys (application note 02/82)", () => {
-    const { type, take, settings } = setup({ leadIn: "`" });
-    // With ` as the lead-in: `a passes a, `` passes `.
-    type("`abcd`ef``");
-    expect(take()).toBe("abcdef`");
-    // Define tagged a; inside the definition `s is just s.
-    type("~`apqr`st~");
-    expect(settings.smartKeyDefs[String(0x80 | 0x61)]).toEqual([...Buffer.from("pqrst")]);
-    expect(showDefinition(0xe1, settings.smartKeyDefs["225"])).toBe(".a pqrst");
-    type("`abcd`ef``");
-    expect(take()).toBe("pqrstbcdef`");
-    type("a");
-    expect(take()).toBe("a");
-  });
-
-  it("ignores keys with no code while defining and passes synthetic keys", () => {
-    const { sk, type, take, settings } = setup();
-    type("~zA<F1>B~");
-    expect(settings.smartKeyDefs["122"]).toEqual([0x41, 0x42]);
+    type("`a`");
+    expect(take()).toBe("` a `");
+    settings.smartKey = true;
     sk.feed({ k: "z", synthetic: true });
-    expect(take()).toBe("z");
+    sk.feed({ k: "Paste", text: "hi" });
+    expect(take()).toBe("z Paste");
   });
 
-  it("refuses definitions past the 509-byte heap", () => {
+  it("refuses definitions past its space", () => {
     const { type, settings } = setup();
-    type("~a" + "x".repeat(300) + "~");
-    type("~b" + "y".repeat(300) + "~");
-    expect(settings.smartKeyDefs["97"]).toHaveLength(300);
-    expect(settings.smartKeyDefs["98"]).toBeUndefined();
+    type("`a" + "x".repeat(CAPACITY + 10) + "`");
+    expect(settings.smartKeyDefs["a"]).toHaveLength(CAPACITY);
+  });
+
+  it("drops the rest of a several-key PC key it has a definition for", () => {
+    const { type, take } = setup();
+    type("`<End>bye`<End>x");
+    expect(take()).toBe("b y e x");
   });
 });
 
-describe("SmartKey definition files", () => {
+describe("SmartKey settings", () => {
+  it("turns SmartKey 3.2's saved definitions (key codes) into keys", () => {
+    const s = mergeSettings({ smartKeyEscape: 0x7e, smartKeyLeadIn: -1, smartKeyDefs: { "64": [0x31, 0x0d], "225": [0x70] } }, "mac");
+    expect(s.smartKeyEscape).toBe(0x60);
+    expect(s.smartKeyLeadIn).toBe(0x7e);
+    expect(s.smartKeyDefs).toEqual({ "@": [{ k: "1" }, { k: "^M" }], "~a": [{ k: "p" }] });
+  });
+
+  it("keeps a SMART key the user chose", () => {
+    const s = mergeSettings({ smartKeyEscape: 0x5c, smartKeyLeadIn: -1 }, "mac");
+    expect(s.smartKeyEscape).toBe(0x5c);
+    expect(s.smartKeyLeadIn).toBe(-1);
+  });
+
+  it("keeps definitions with function keys and PC keys", () => {
+    const defs = { "{Home}": [{ k: "^Q", n: "Home" }, { k: "E", n: "" }], F5: [{ k: "x" }] };
+    expect(mergeSettings({ smartKeyDefs: defs }, "mac").smartKeyDefs).toEqual(defs);
+  });
+
+  it("lists definitions as SmartKey shows them", () => {
+    expect(showDefinition("{Home}", [{ k: "^Q", n: "Home" }, { k: "E", n: "" }, { k: "^K" }, { k: "S-F1" }])).toBe("[Home] [Home][^K][Shift-F1]");
+    expect(showDefinition("~a", [{ k: "b" }])).toBe("~a b");
+  });
+});
+
+describe("CP/M definition files (.DEF)", () => {
   it("round-trip in the 1K format", () => {
     const defs = { "64": [...Buffer.from("15T15L\r")], "47": [9], "225": [...Buffer.from("pqrst")] };
     const bytes = writeDefFile(0x7e, defs);
@@ -146,6 +264,14 @@ describe("SmartKey definition files", () => {
     // Next free pointer in the last two bytes.
     expect(bytes[512 + 510] | (bytes[512 + 511] << 8)).toBe(1 + 1 + 7 + 5);
     expect(readDefFile(bytes)).toEqual({ escape: 0x7e, defs });
+  });
+
+  it("hold the definitions made of characters and control keys; others are counted", () => {
+    const defs = { "@": [{ k: "1" }, { k: "^M", n: "Enter" }], "~a": [{ k: "p" }], F5: [{ k: "x" }], b: [{ k: "F2" }] };
+    const { codes, skipped } = defsToCodes(defs);
+    expect(codes).toEqual({ "64": [0x31, 0x0d], "225": [0x70] });
+    expect(skipped).toBe(2);
+    expect(defsFromCodes(codes)).toEqual({ "@": [{ k: "1" }, { k: "^M" }], "~a": [{ k: "p" }] });
   });
 
   it("rejects files that are not definition files", () => {

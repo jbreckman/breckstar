@@ -4,8 +4,6 @@
  */
 
 import {
-  asciiFold,
-  defaultPageSetup,
   normalizeRuns,
   type RichDoc,
   type RichParagraph,
@@ -13,8 +11,9 @@ import {
   type RunStyle,
   type ScriptElementType,
 } from "../core/rich";
+import { parseFdxSource, sourceToRich } from "./fdx-source";
 import template from "./fdx-template.xml?raw";
-import { childElements, descendants, escapeXml, escapeXmlAttr, firstChild, getAttr, parseXml, textContent, type XmlElement } from "./xml";
+import { escapeXml, escapeXmlAttr } from "./xml";
 
 // ---------------------------------------------------------------------------
 // Classification
@@ -58,7 +57,7 @@ function isAllCaps(text: string): boolean {
   return /[A-Z]/.test(outside) && /^[^a-z]*$/.test(outside);
 }
 
-function isSceneHeading(text: string): boolean {
+export function isSceneHeading(text: string): boolean {
   return SCENE_PREFIX.test(text.trim());
 }
 
@@ -265,9 +264,10 @@ const JOINABLE = new Set<ScriptElementType>(["Action", "Dialogue", "General"]);
  * trimmed, and consecutive hard-wrapped lines of the same element (Action,
  * Dialogue, General, or the lines of one multi-line Parenthetical) are joined
  * with a single space. Lines are never joined across a blank paragraph, and
- * Character / Scene Heading / Transition lines are never joined.
+ * Character / Scene Heading / Transition lines are never joined. With
+ * join: false nothing is joined (each paragraph stays one element).
  */
-export function classifyScript(paras: RichParagraph[]): RichParagraph[] {
+export function classifyScript(paras: RichParagraph[], opts: { join?: boolean } = {}): RichParagraph[] {
   const items: Item[] = [];
   let blank = false;
   for (const p of paras) {
@@ -300,6 +300,7 @@ export function classifyScript(paras: RichParagraph[]): RichParagraph[] {
     const runs = trimRuns(it.para.runs);
     const prevOut = out[out.length - 1];
     const join =
+      opts.join !== false &&
       last !== undefined &&
       prevOut !== undefined &&
       !it.preset &&
@@ -364,137 +365,7 @@ export function richToFdx(doc: RichDoc): string {
 // Reader
 // ---------------------------------------------------------------------------
 
-interface ElementLayout {
-  leftIndent: number;
-  firstIndent: number;
-  rightEdge: number;
-  align: RichParagraph["align"];
-}
-
-const ACTION_WIDTH = 60;
-
-const LAYOUTS: Record<ScriptElementType, ElementLayout> = {
-  "Scene Heading": { leftIndent: 0, firstIndent: 0, rightEdge: ACTION_WIDTH, align: "left" },
-  Action: { leftIndent: 0, firstIndent: 0, rightEdge: ACTION_WIDTH, align: "left" },
-  General: { leftIndent: 0, firstIndent: 0, rightEdge: ACTION_WIDTH, align: "left" },
-  Shot: { leftIndent: 0, firstIndent: 0, rightEdge: ACTION_WIDTH, align: "left" },
-  Character: { leftIndent: 22, firstIndent: 0, rightEdge: ACTION_WIDTH, align: "left" },
-  Dialogue: { leftIndent: 10, firstIndent: 0, rightEdge: 45, align: "left" },
-  Parenthetical: { leftIndent: 16, firstIndent: -1, rightEdge: 40, align: "left" },
-  Transition: { leftIndent: 40, firstIndent: 0, rightEdge: ACTION_WIDTH, align: "right" },
-};
-
-const KNOWN_TYPES = new Set<string>(Object.keys(LAYOUTS));
-
-/** Types that get a blank line before them (screenplay spacing). */
-const BLANK_BEFORE = new Set<ScriptElementType>(["Scene Heading", "Action", "Character", "Transition", "General", "Shot"]);
-
-function parseFdStyle(style: string | undefined): RunStyle & { allCaps?: boolean } {
-  const out: RunStyle & { allCaps?: boolean } = {};
-  if (!style) return out;
-  for (const part of style.split("+")) {
-    switch (part.trim().toLowerCase()) {
-      case "bold":
-        out.bold = true;
-        break;
-      case "italic":
-        out.italic = true;
-        break;
-      case "underline":
-        out.underline = true;
-        break;
-      case "strikeout":
-      case "strikethrough":
-        out.strike = true;
-        break;
-      case "allcaps":
-        out.allCaps = true;
-        break;
-      default:
-        break;
-    }
-  }
-  return out;
-}
-
-/** Paragraph elements of a Content element, flattening DualDialogue blocks. */
-function contentParagraphs(content: XmlElement): XmlElement[] {
-  const out: XmlElement[] = [];
-  for (const p of childElements(content, "Paragraph")) {
-    const dual = firstChild(p, "DualDialogue");
-    if (dual) out.push(...childElements(dual, "Paragraph"));
-    else out.push(p);
-  }
-  return out;
-}
-
+/** Read a Final Draft file (see fdx-source.ts, which also keeps it for saving in place). */
 export function fdxToRich(xml: string): RichDoc {
-  const page = defaultPageSetup();
-  page.pageOffset = 15;
-  page.marginTop = 6;
-  page.marginBottom = 6;
-  page.pageNumbers = true;
-  page.header = [];
-  page.footer = [];
-
-  const root = parseXml(xml);
-  const blank = (): RichParagraph => ({
-    runs: [],
-    align: "left",
-    leftIndent: 0,
-    firstIndent: 0,
-    rightEdge: ACTION_WIDTH,
-    lineSpacing: 1,
-  });
-  if (!root) return { paragraphs: [blank()], page };
-
-  const layout = firstChild(root, "PageLayout");
-  const toLines = (v: string | undefined): number | undefined => {
-    const x = v === undefined ? NaN : parseFloat(v);
-    return Number.isFinite(x) && x >= 0 ? Math.round((x / 72) * 6) : undefined;
-  };
-  const top = toLines(getAttr(layout, "TopMargin"));
-  const bottom = toLines(getAttr(layout, "BottomMargin"));
-  if (top !== undefined) page.marginTop = top;
-  if (bottom !== undefined) page.marginBottom = bottom;
-
-  const content = firstChild(root, "Content") ?? descendants(root, "Content")[0] ?? null;
-  const paragraphs: RichParagraph[] = [];
-  if (content) {
-    for (const p of contentParagraphs(content)) {
-      const rawType = getAttr(p, "Type") ?? "Action";
-      const type: ScriptElementType = KNOWN_TYPES.has(rawType) ? (rawType as ScriptElementType) : "General";
-      const upper = UPPERCASE_TYPES.has(type);
-      const runs: Run[] = [];
-      for (const t of childElements(p, "Text")) {
-        const st = parseFdStyle(getAttr(t, "Style"));
-        let text = asciiFold(textContent(t)).replace(/[\r\n]+/g, " ");
-        if (upper || st.allCaps) text = text.toUpperCase();
-        const run: Run = { text };
-        if (st.bold) run.bold = true;
-        if (st.italic) run.italic = true;
-        if (st.underline) run.underline = true;
-        if (st.strike) run.strike = true;
-        runs.push(run);
-      }
-      const norm = normalizeRuns(runs);
-      if (!norm.some((r) => r.text.trim())) continue; // empty paragraphs are spacing only
-      const lay = LAYOUTS[type];
-      const startsNewPage = getAttr(p, "StartsNewPage") === "Yes";
-      if (paragraphs.length && BLANK_BEFORE.has(type) && !startsNewPage) paragraphs.push(blank());
-      const para: RichParagraph = {
-        runs: norm,
-        align: lay.align,
-        leftIndent: lay.leftIndent,
-        firstIndent: lay.firstIndent,
-        rightEdge: lay.rightEdge,
-        lineSpacing: 1,
-        scriptType: type,
-      };
-      if (startsNewPage && paragraphs.length) para.pageBreakBefore = true;
-      paragraphs.push(para);
-    }
-  }
-  if (!paragraphs.length) paragraphs.push(blank());
-  return { paragraphs, page };
+  return sourceToRich(parseFdxSource(xml));
 }

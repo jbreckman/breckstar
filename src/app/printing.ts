@@ -8,14 +8,17 @@
  *   XTRACT  formatted text without headers, footers or page breaks to XTRACT.WS
  */
 import type { Line } from "../core/doc";
+import { decodeEmbedded, type Embedded } from "../core/notes";
 import { unicodeToCp437 } from "../core/cp437";
 import { loadDocument, loadNondocument } from "../formats/io";
 import { formatDocument } from "../print/formatter";
-import { parsePageSelection, startAnswerSkipsEnd } from "../print/pages";
+
 import { pagesToHtml, pagesToText } from "../print/render";
-import type { PrintEnv, PrintOptions, PPage } from "../print/types";
+import type { PageSelection, PrintEnv, PrintOptions, PPage } from "../print/types";
 import { escapeRich, type App } from "./app";
-import { BoxPanel, rememberAnswer, type Panel } from "./ui";
+import { BoxPanel, recalled, rememberAnswer, type Panel } from "./ui";
+import { DialogBox, runDialog, type DialogItem } from "./dialog";
+import { showHelp } from "./help";
 
 export const PRINTERS = ["SYSTEM", "PDF", "ASCII", "PRVIEW", "XTRACT"];
 
@@ -39,134 +42,155 @@ export function encodeCp437(text: string): Uint8Array {
 
 /** Read and decode a file for printing (always the saved version on disk). */
 export async function readForPrint(app: App, path: string): Promise<Line[]> {
+  return (await readForPrintWithNotes(app, path)).lines;
+}
+
+/** The saved document and its WordStar 5 notes and paragraph numbers. */
+export async function readForPrintWithNotes(app: App, path: string): Promise<{ lines: Line[]; embedded: Map<string, Embedded> }> {
   const bytes = await app.host.fs.read(path);
-  return (await loadDocument(bytes, path)).lines;
+  const loaded = await loadDocument(bytes, path);
+  const embedded = new Map<string, Embedded>();
+  for (const [ch, b] of loaded.blobs) {
+    const e = decodeEmbedded(b);
+    if (e) embedded.set(ch, e);
+  }
+  return { lines: loaded.lines, embedded };
 }
 
 /**
- * Ask the print questions and print. `merge` = merge printing (M / ^KP Y).
- * `fileName` pre-fills "Document to print?" (Ctrl-PrtSc). `editing` is the
- * path of the document open in the editor, if any.
+ * The Print dialog box of Release 5 (Training Guide p. 15; Reference
+ * p. 194-198), then print. `merge` = merge printing (M / ^KPM).
+ * `fileName` fills in the file (Ctrl-PrtSc). `editing` is the document open
+ * in the editor, if any.
  */
 export async function printDialog(
   app: App,
   opts: { merge: boolean; fileName?: string; editing?: { path: string; modified: boolean } },
 ): Promise<void> {
-  let name = opts.fileName ?? "";
-  let useDefaults = false;
-  if (!opts.fileName) {
-    for (;;) {
-      const r = await app.prompt("Document to print?", { recall: "print", file: true, allowEsc: true, maxLength: 64 });
-      if (r.kind === "cancel") return;
-      name = r.value.trim();
-      useDefaults = r.kind === "esc";
-      if (name) break;
-      if (r.kind === "esc") return;
+  const box = printBox(app, opts.merge, opts.fileName ?? recalled("print") ?? "");
+  let answers: Record<string, string> | null;
+  let found: string | null = null;
+  for (;;) {
+    answers = await runDialog(app, box, () => printHelp(app));
+    if (!answers) return;
+    const name = answers.file.trim();
+    if (!name) {
+      app.beep();
+      box.fields.forEach((f) => (f.active = false));
+      box.active = 0;
+      box.fields[0].active = true;
+      continue;
     }
-  }
-  rememberAnswer("print", name);
-  const found = await app.findExisting(app.resolvePath(name));
-  if (!found) {
+    rememberAnswer("print", name);
+    found = await app.findExisting(app.resolvePath(name));
+    if (found) break;
     await app.message("Can't find that file. It may be misspelled or on a different disk or directory.");
+  }
+  const printer = answers.printer.trim().toUpperCase() || app.settings.defaultPrinter;
+  if (!PRINTERS.includes(printer)) {
+    await app.message("Incorrect printer name or not enough memory.");
     return;
   }
   if (opts.editing && opts.editing.path === found && opts.editing.modified) {
     const ok = await app.ask("You are printing the file you have been editing, but modifications have been made since you last saved it. Print it anyway (Y/N)?");
     if (ok !== true) return;
   }
-
+  const sel = parsePageList(answers.pages);
+  if (!sel) {
+    await app.message("Invalid expression.");
+    return;
+  }
+  const aeo = answers.aeo.toUpperCase();
+  if (aeo === "E") sel.parity = "even";
+  else if (aeo === "O") sel.parity = "odd";
   const po: PrintOptions = {
-    copies: 1,
-    pauseBetweenPages: false,
-    formFeeds: false,
-    pages: { ranges: [] },
-    nondocument: false,
+    copies: Math.max(1, Math.min(999, Number(answers.copies) || 1)),
+    pauseBetweenPages: answers.pause.toUpperCase() === "Y",
+    formFeeds: answers.formfeeds.toUpperCase() === "Y",
+    pages: sel,
+    nondocument: answers.nondoc.toUpperCase() === "Y",
     merge: opts.merge,
   };
-  let printer = app.settings.defaultPrinter;
-  if (!useDefaults) {
-    const q = async (question: string, recall: string): Promise<string | null | "esc"> => {
-      const r = await app.prompt(question, { recall, allowEsc: true, maxLength: 40 });
-      if (r.kind === "cancel") return null;
-      if (r.kind === "esc") return r.value.trim() ? r.value.trim() : "esc";
-      return r.value.trim();
-    };
-    const yes = (s: string) => /^y/i.test(s);
-    const steps: Array<() => Promise<boolean | null>> = [];
-    let start = "";
-    let end = "";
-    steps.push(async () => {
-      const a = await q("Number of copies?", "p-copies");
-      if (a === null) return null;
-      if (a === "esc") return false;
-      if (a) po.copies = Math.max(1, Math.min(999, Number(a) || 1));
-      return true;
-    });
-    steps.push(async () => {
-      const a = await q("Pause between pages (Y/N)?", "p-pause");
-      if (a === null) return null;
-      if (a === "esc") return false;
-      po.pauseBetweenPages = yes(a);
-      return true;
-    });
-    steps.push(async () => {
-      const a = await q("Use form feeds (Y/N)?", "p-ff");
-      if (a === null) return null;
-      if (a === "esc") return false;
-      po.formFeeds = yes(a);
-      return true;
-    });
-    steps.push(async () => {
-      const a = await q("Starting page?", "p-start");
-      if (a === null) return null;
-      if (a === "esc") return false;
-      start = a;
-      return true;
-    });
-    steps.push(async () => {
-      if (startAnswerSkipsEnd(start)) return true;
-      const a = await q("Ending page?", "p-end");
-      if (a === null) return null;
-      if (a === "esc") return false;
-      end = a;
-      return true;
-    });
-    steps.push(async () => {
-      const a = await q("Nondocument (Y/N)?", "p-nondoc");
-      if (a === null) return null;
-      if (a === "esc") return false;
-      po.nondocument = yes(a);
-      return true;
-    });
-    steps.push(async () => {
-      const list = PRINTERS.map((p) => `  {${p.padEnd(7)}} ${PRINTER_HELP[p]}`);
-      for (;;) {
-        const r = await app.prompt("Name of printer?", {
-          recall: "p-printer",
-          allowEsc: true,
-          maxLength: 64,
-          before: app.helpLevel >= 2 ? [`Press {◄┘} for ${app.settings.defaultPrinter}. To print to a file, type a name like ASCII>LETTER.TXT`, ...list, ""] : [],
-        });
-        if (r.kind === "cancel") return null;
-        const v = r.value.trim();
-        if (!v) return true;
-        const drv = v.split(">")[0].trim().toUpperCase();
-        if (!PRINTERS.includes(drv)) {
-          await app.message("Can't use that printer. Incorrect name or not enough memory.");
-          continue;
-        }
-        printer = v;
-        return true;
-      }
-    });
-    for (const s of steps) {
-      const r = await s();
-      if (r === null) return;
-      if (r === false) break;
-    }
-    po.pages = parsePageSelection(start, end);
+  const redirect = answers.redirect.trim();
+  for (const [k, v] of Object.entries(answers)) if (k !== "file") rememberAnswer("p-" + k, v);
+  await runPrint(app, found, po, redirect ? `${printer}>${redirect}` : printer);
+}
+
+/** The Print dialog's fields, at the columns measured on the manual's figure. */
+export function printBox(app: App, merge: boolean, file: string): DialogBox {
+  // Each print starts from the defaults; ^R in a field repeats the answer given last time.
+  const pages = "A";
+  const aeo = "A";
+  const printer = app.settings.defaultPrinter;
+  const redirect = "";
+  const items: DialogItem[] = [
+    { id: "file", label: "File", at: [0, 2], show: [0, 8], current: file, field: [1, 8, 70], value: file, directory: true, recall: "print" },
+    { id: "pages", label: "Page numbers", at: [3, 2], show: [3, 16], current: /^a/i.test(pages) || !pages ? "All" : pages, field: [3, 23, 26], value: pages, recall: "p-pages" },
+    { id: "aeo", label: "All/even/odd pages", at: [4, 2], show: [4, 23], current: { A: "All", E: "Even", O: "Odd" }[aeo] ?? "All", field: [4, 30, 1], value: aeo, letters: "AEO", recall: "p-aeo" },
+    {
+      id: "printer",
+      label: "Printer name",
+      at: [5, 2],
+      show: [5, 23],
+      field: [5, 30, 8],
+      value: printer,
+      recall: "p-printer",
+      below: () => [
+        "{PRINTERS}  Type a printer name.",
+        ...PRINTERS.map((p) => `  {${p.padEnd(8)}} ${PRINTER_HELP[p]}`),
+      ],
+    },
+    { id: "redirect", label: "Redirect output to", at: [7, 2], show: [7, 23], current: redirect || "(none)", field: [8, 23, 55], value: redirect, recall: "p-redirect" },
+    { id: "pause", label: "Pause between pages", at: [3, 51], show: [3, 71], field: [3, 75, 1], value: "N", letters: "YN", recall: "p-pause" },
+    { id: "formfeeds", label: "Use form feeds", at: [4, 51], show: [4, 71], field: [4, 75, 1], value: "N", letters: "YN", recall: "p-formfeeds" },
+    { id: "nondoc", label: "Nondocument", at: [5, 51], show: [5, 71], field: [5, 75, 1], value: "N", letters: "YN", recall: "p-nondoc" },
+    { id: "copies", label: "Number of copies", at: [6, 51], show: [6, 71], field: [6, 75, 3], value: "1", digits: true, recall: "p-copies" },
+  ];
+  const box = new DialogBox(merge ? "MERGE PRINT" : "PRINT", 10, items);
+  box.notes.push([9, 2, "Press {F1} for help."]);
+  return box;
+}
+
+/**
+ * "All", or pages and ranges: 1-3,5,7 (a range may be open: 4- is page 4
+ * to the end). Null if it can't be read.
+ */
+export function parsePageList(text: string): PageSelection | null {
+  const s = text.trim().toUpperCase().replace(/\s+/g, "");
+  const sel: PageSelection = { ranges: [] };
+  if (!s || /^A(LL)?$/.test(s)) return sel;
+  for (const item of s.split(",")) {
+    if (!item) continue;
+    const m = /^(\d*)-(\d*)$/.exec(item);
+    if (m && (m[1] || m[2])) {
+      const a = m[1] ? Number(m[1]) : 1;
+      const b = m[2] ? Number(m[2]) : Infinity;
+      sel.ranges.push([Math.min(a, b), Math.max(a, b)]);
+    } else if (/^\d+$/.test(item)) sel.ranges.push([Number(item), Number(item)]);
+    else return null;
   }
-  await runPrint(app, found, po, printer);
+  return sel;
+}
+
+async function printHelp(app: App) {
+  await showHelp(app, [
+    "{PRINT}",
+    "",
+    "Move from one answer to the next with {Tab} or {Enter} (back with",
+    "{Shift-Tab} or {^E}), type the answers you want to change, then press",
+    "{F10} or {^K} to print. {Enter} on the last answer prints too.",
+    "Press {^U}, {F2} or {Esc} to cancel.",
+    "",
+    "{File}                the document to print. Press {^X} to choose one",
+    "                    from the directory.",
+    "{Page numbers}        {A} for all pages, or pages and ranges: {1-3,5,7}",
+    "{All/even/odd pages}  {A}, {E} or {O}",
+    "{Printer name}        SYSTEM, PDF, ASCII, PRVIEW or XTRACT",
+    "{Redirect output to}  a file name for the printout (the PDF file, or",
+    "                    the text for ASCII, PRVIEW and XTRACT; these go to",
+    "                    ASCII.WS, PRVIEW.WS or XTRACT.WS if you give none)",
+    "{Nondocument}         {Y} prints dot commands as text",
+  ]);
 }
 
 /** The Printing screen shown while a print job runs (messages from .DM/.CS appear under it). */
@@ -177,10 +201,20 @@ class PrintingPanel implements Panel {
     return 5 + Math.min(this.messages.length, 6) + 1;
   }
   draw(fb: import("../screen/framebuffer").Framebuffer, row: number) {
+    // Key letters at columns 7 and 48/49, as on the manual's figure (p. 196).
+    const at = (...parts: Array<[number, string, string]>) => {
+      let out = "";
+      let col = 1;
+      for (const [c, k, t] of parts) {
+        out += " ".repeat(Math.max(0, c - col)) + `{${k}} ${t}`;
+        col = c + k.length + 1 + t.length;
+      }
+      return out;
+    };
     const box = new BoxPanel("PRINTING", () => [
-      "    {P} pause                                    {^U} cancel printing",
-      "    {C} continue after pausing                    {F} print at full speed",
-      "    {B} print from background",
+      at([7, "P", "pause"], [48, "^U", "cancel printing"]),
+      at([7, "C", "continue after pausing"], [49, "F", "print at full speed"]),
+      at([7, "B", "print from background"]),
     ]);
     box.draw(fb, row);
     let r = row + box.height();
@@ -233,12 +267,13 @@ async function runPrint(app: App, path: string, po: PrintOptions, printerSpec: s
     now: () => new Date(),
   };
   await app.withPanel(panel, async () => {
-    const lines = po.nondocument ? loadNondocument(await fs.read(path), path) : await readForPrint(app, path);
+    const doc = po.nondocument ? { lines: loadNondocument(await fs.read(path), path), embedded: new Map<string, Embedded>() } : await readForPrintWithNotes(app, path);
+    const lines = doc.lines;
     panel.status = `Printing ${app.displayName(path)}`;
     await app.input.pause(1);
     let pages: PPage[];
     try {
-      pages = await formatDocument(lines, po, env);
+      pages = await formatDocument(lines, po, env, doc.embedded);
     } catch (e) {
       await app.message(`Can't print: ${e instanceof Error ? e.message : String(e)}`);
       return;

@@ -1,23 +1,22 @@
 /**
- * SmartKey's FIXKEY utility, reached from the settings screen: its command
- * menu (save, load and list definition files, list and clear the current
- * definitions, change the escape character, terminate) plus this version's
- * lead-in character setting.
+ * SmartKey's utility menu, reached from the settings screen: save, load and
+ * list definition files, list and clear the current definitions, change the
+ * SMART and SS (supershift) keys, terminate.
  */
 import type { App } from "./app";
 import { escapeRich } from "./app";
 import type { Settings } from "./settings";
-import { HEAP_SPACE, keyToCode, readDefFile, showCode, showDefinition, spaceUsed, writeDefFile } from "./smartkey";
+import { CAPACITY, defsFromCodes, defsToCodes, keyToCode, readDefFile, showCode, showDefinition, type SmartDefs, spaceUsed, writeDefFile } from "./smartkey";
 import { BoxPanel } from "./ui";
 
 const hi = (s: string) => `{${escapeRich(s)}}`;
+const ssChar = (s: Settings) => (s.smartKeyLeadIn >= 0 ? String.fromCharCode(s.smartKeyLeadIn) : "~");
 
 /** Definitions in columns, for listing. */
-export function definitionList(defs: Record<string, number[]>, width: number): string[] {
+export function definitionList(defs: SmartDefs, width: number, ss = "~"): string[] {
   const items = Object.keys(defs)
-    .map(Number)
-    .sort((a, b) => a - b)
-    .map((k) => showDefinition(k, defs[String(k)]));
+    .sort()
+    .map((k) => showDefinition(k, defs[k], ss));
   if (!items.length) return ["No keys are defined."];
   const colW = Math.min(width, Math.max(...items.map((i) => i.length)) + 3);
   const perRow = Math.max(1, Math.floor(width / colW));
@@ -52,18 +51,19 @@ export async function fixkeyMenu(app: App, s: Settings) {
   const rows = () => {
     const n = Object.keys(s.smartKeyDefs).length;
     const esc = hi(showCode(s.smartKeyEscape));
+    const ss = s.smartKeyLeadIn < 0 ? "" : showCode(s.smartKeyLeadIn);
     return [
-      ` SmartKey is ${s.smartKey ? "{ON}" : "{OFF}"}.   Escape character ${esc}.   Lead-in character ${s.smartKeyLeadIn < 0 ? "{none}" : hi(showCode(s.smartKeyLeadIn))}.`,
-      ` ${n} key${n === 1 ? "" : "s"} defined, using ${spaceUsed(s.smartKeyDefs)} of ${HEAP_SPACE} bytes.`,
+      ` SmartKey is ${s.smartKey ? "{ON}" : "{OFF}"}.   SMART key ${esc}.   SS (supershift) key ${ss ? hi(ss) : "{none}"}.`,
+      ` ${n} key${n === 1 ? "" : "s"} defined, using ${spaceUsed(s.smartKeyDefs)} of ${CAPACITY} keystrokes.`,
       "",
       ` To define a key type ${esc} key definition ${esc}     To undo a key: ${esc} key ${esc}`,
-      ` ${esc}${esc} switches between ASCII and HEX definitions (e.g. ${esc}\\12h${esc} makes \\ a ^R)`,
+      ss ? ` ${hi(ss)} before a key makes it another key (${hi(ss + "a")} is not ${hi("a")});  ${hi(ss + ss)} types ${hi(ss)}` : "",
       "",
       "                             {COMMAND MENU}",
       `   {1}  Pack and Save current definitions    {5}  Clear current definitions`,
-      `   {2}  Load a definition file               {6}  Alter escape character`,
+      `   {2}  Load a definition file               {6}  Alter SMART key`,
       `   {3}  List contents of a definition file   {7}  ${s.smartKey ? "Terminate" : "Start"} SMARTKEY`,
-      `   {4}  List current definitions             {8}  Alter lead-in character`,
+      `   {4}  List current definitions             {8}  Alter SS (supershift) key`,
       `   {0}  Exit`,
     ];
   };
@@ -78,8 +78,10 @@ export async function fixkeyMenu(app: App, s: Settings) {
         const r = await app.prompt("Definition file to save to?", { file: true, maxLength: 64 });
         if (r.kind !== "ok" || !r.value.trim()) break;
         try {
-          await app.host.fs.write(app.resolvePath(defFileName(r.value)), writeDefFile(s.smartKeyEscape, s.smartKeyDefs));
+          const { codes, skipped } = defsToCodes(s.smartKeyDefs, ssChar(s));
+          await app.host.fs.write(app.resolvePath(defFileName(r.value)), writeDefFile(s.smartKeyEscape, codes));
           await app.directory.load(app.logged);
+          if (skipped) await app.message(`${skipped} definition${skipped === 1 ? "" : "s"} with function keys or other PC keys could not be saved in a definition file.`);
         } catch (e) {
           await app.message(`Can't save ${defFileName(r.value)}: ${(e as Error).message}`);
         }
@@ -102,17 +104,17 @@ export async function fixkeyMenu(app: App, s: Settings) {
           break;
         }
         if (k === "3") {
-          await app.message([`${name}:  escape character ${showCode(def.escape)}`, "", ...definitionList(def.defs, app.fb.cols - 2)]);
+          await app.message([`${name}:  SMART key ${showCode(def.escape)}`, "", ...definitionList(defsFromCodes(def.defs, ssChar(s)), app.fb.cols - 2, ssChar(s))]);
           break;
         }
-        s.smartKeyDefs = def.defs;
+        s.smartKeyDefs = defsFromCodes(def.defs, ssChar(s));
         if (def.escape !== s.smartKeyLeadIn) s.smartKeyEscape = def.escape;
         app.smartKey.reset();
         await app.saveSettings();
         break;
       }
       case "4":
-        await app.message(definitionList(s.smartKeyDefs, app.fb.cols - 2));
+        await app.message(definitionList(s.smartKeyDefs, app.fb.cols - 2, ssChar(s)));
         break;
       case "5":
         if (await app.ask("Clear all current definitions (Y/N)?")) {
@@ -121,9 +123,9 @@ export async function fixkeyMenu(app: App, s: Settings) {
         }
         break;
       case "6": {
-        const c = await rawKey(app, "Press the new escape character.");
+        const c = await rawKey(app, "Press the new SMART key.");
         if (c === null) break;
-        if (c === s.smartKeyLeadIn) await app.message("That is the lead-in character.");
+        if (c === s.smartKeyLeadIn) await app.message("That is the SS key.");
         else s.smartKeyEscape = c;
         break;
       }
@@ -132,9 +134,9 @@ export async function fixkeyMenu(app: App, s: Settings) {
         app.smartKey.reset();
         break;
       case "8": {
-        const c = await rawKey(app, "Press the new lead-in character (Space for none).");
+        const c = await rawKey(app, "Press the new SS key (Space for none).");
         if (c === null) break;
-        if (c === s.smartKeyEscape) await app.message("That is the escape character.");
+        if (c === s.smartKeyEscape) await app.message("That is the SMART key.");
         else s.smartKeyLeadIn = c === 0x20 ? -1 : c;
         app.smartKey.reset();
         break;

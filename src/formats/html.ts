@@ -49,7 +49,7 @@ export function richToHtml(doc: RichDoc, title: string): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="generator" content="WordStar 4">
+<meta name="generator" content="BreckStar">
 <title>${escapeHtml(title)}</title>
 <style>
 @page { size: 8.5in 11in; margin: ${top}in 0.25in ${bottom}in ${left}in; }
