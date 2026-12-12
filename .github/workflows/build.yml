@@ -37,17 +37,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - name: mac
+            os: macos-latest
             target: --mac
             files: release/*.dmg
-          - os: windows-latest
+          # The Windows installers are built on macOS: on Windows, the NSIS
+          # toolset's makensis.cmd wrapper garbles electron-builder's quoted
+          # arguments ("unterminated string").
+          - name: windows
+            os: macos-latest
             target: --win
             files: |
               release/*-win-setup.exe
               release/*-win-portable-*.exe
-          - os: ubuntu-latest
+          - name: linux
+            os: ubuntu-latest
             target: --linux
             files: release/*.AppImage
+    name: installers (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -64,7 +71,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
       - uses: actions/upload-artifact@v7
         with:
-          name: installers-${{ matrix.os }}
+          name: installers-${{ matrix.name }}
           path: ${{ matrix.files }}
           if-no-files-found: error
           retention-days: 7
