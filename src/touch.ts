@@ -66,7 +66,8 @@ export class TouchControls {
   /** Show or hide the touch controls according to the setting. */
   update() {
     const mode = this.app.settings.touchControls;
-    const coarse = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+    // "Auto": phones and tablets, whose main pointer is a finger (not touchscreen laptops).
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
     this.enabled = mode === "on" || (mode === "auto" && coarse);
     document.body.classList.toggle("touch", this.enabled);
     this.toolbar.hidden = !this.enabled;
@@ -87,6 +88,8 @@ export class TouchControls {
     const vv = window.visualViewport;
     const top = vv ? vv.offsetTop : 0;
     const height = vv ? vv.height : window.innerHeight;
+    // With the on-screen keyboard up the toolbar sits on it, clear of the system bar.
+    this.toolbar.classList.toggle("over-keyboard", height < window.innerHeight - 80);
     const tb = this.toolbar.offsetHeight || 44;
     frame.style.top = `${top}px`;
     frame.style.height = `${Math.max(100, height - tb)}px`;
