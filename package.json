@@ -156,15 +156,15 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
-      "artifactName": "${productName}-${version}-win-setup.${ext}"
+      "artifactName": "${productName}-win-setup.${ext}"
     },
-    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "artifactName": "${productName}-${os}-${arch}.${ext}",
     "toolsets": {
       "nsis": "1.2.1",
       "appimage": "1.0.3"
     },
     "portable": {
-      "artifactName": "${productName}-${version}-win-portable-${arch}.${ext}"
+      "artifactName": "${productName}-win-portable-${arch}.${ext}"
     }
   },
   "dependencies": {

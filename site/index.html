@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BreckStar: WordStar 5, back on your screen</title>
+<meta name="description" content="A recreation of WordStar Professional Release 5 (1988) for macOS, Windows, Linux and the web browser.">
+<link rel="icon" href="app/icon.png">
+<style>
+  :root {
+    --bg: #000;
+    --text: #aaa;
+    --bright: #fff;
+    --dim: #777;
+    --blue: #0000aa;
+    --cyan: #55ffff;
+    --mono: "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); color: var(--text); }
+  body {
+    margin: 0 auto;
+    max-width: 52rem;
+    padding: 2.5rem 1.25rem 4rem;
+    font: 16px/1.6 var(--mono);
+  }
+  h1, h2 { color: var(--bright); font-weight: 700; line-height: 1.25; }
+  h1 { font-size: 2.4rem; margin: 0 0 .25rem; letter-spacing: .04em; }
+  h2 { font-size: 1.05rem; margin: 2.75rem 0 .75rem; text-transform: uppercase; letter-spacing: .12em; }
+  p { margin: 0 0 1rem; }
+  a { color: var(--cyan); }
+  .lead { color: var(--text); margin-bottom: 2rem; }
+
+  .screen {
+    background: var(--bg);
+    border: 1px solid #333;
+    padding: .75rem 0;
+    overflow-x: auto;
+    margin: 0 0 2rem;
+  }
+  .screen pre {
+    margin: 0;
+    font: min(15px, 1.75vw)/1.35 var(--mono);
+    color: var(--text);
+    width: max-content;
+    margin-inline: auto;
+  }
+  .screen b { color: var(--bright); }
+  .screen .status { background: var(--text); }
+  .screen .bar { background: var(--text); color: var(--bg); }
+
+  .run {
+    display: inline-block;
+    background: var(--blue);
+    color: var(--bright);
+    text-decoration: none;
+    font-weight: 700;
+    padding: .7rem 1.2rem;
+    border: 2px solid var(--bright);
+  }
+  .run:hover, .run:focus-visible { background: var(--bright); color: var(--blue); }
+  .hint { color: var(--dim); font-size: .9rem; margin-top: .6rem; }
+
+  ul.downloads { list-style: none; margin: 0; padding: 0; border-top: 1px solid #333; }
+  ul.downloads li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: .7rem .25rem;
+    border-bottom: 1px solid #333;
+  }
+  ul.downloads li.mine { background: #001;  outline: 1px solid var(--blue); }
+  ul.downloads a { font-weight: 700; }
+  .what { color: var(--bright); }
+  .size { color: var(--dim); font-size: .9rem; }
+  .built { color: var(--dim); font-size: .9rem; margin-top: .75rem; }
+
+  dl { margin: 0; }
+  dt { color: var(--bright); margin-top: 1rem; }
+  dd { margin: 0; }
+  kbd { color: var(--bright); font: inherit; }
+  footer { margin-top: 3rem; color: var(--dim); font-size: .85rem; }
+</style>
+</head>
+<body>
+
+<h1>BreckStar</h1>
+<p class="lead">WordStar Professional Release 5 (1988), rebuilt for today. The same
+screens, the same menus and the same keystrokes, with WordStar, Final Draft,
+Word, RTF, HTML and text files.</p>
+
+<div class="screen" aria-hidden="true"><pre><span class="status">                                                                                </span>
+╔══════════════════════════ O P E N I N G   M E N U ═══════════════════════════╗
+║      <b>D</b> open a document                    <b>L</b> change drive/directory           ║
+║      <b>S</b> speed write (new file)             <b>C</b> protect/unprotect a file         ║
+║      <b>N</b> open a nondocument                 <b>E</b> rename a file                    ║
+║      <b>P</b> print a file                       <b>O</b> copy a file                      ║
+║      <b>M</b> merge print a file                 <b>Y</b> delete a file                    ║
+║      <b>I</b> index a document                   <b>F</b> turn directory off               ║
+║      <b>T</b> table of contents                <b>Esc</b> shorthand                        ║
+║      <b>X</b> exit WordStar                      <b>R</b> run a DOS command                ║
+║      <b>J</b> help                               <b>A</b> additional                       ║
+║      <b>W</b> settings                                                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+<span class="bar"> DIRECTORY    Drive A                  ^W scroll up    ^Z scroll down           </span></pre></div>
+
+<a class="run" href="app/">Run it in your browser</a>
+<p class="hint">Nothing to install. Your files stay in your browser, on drive A:.</p>
+
+<h2>Download</h2>
+<p>The newest build, made automatically from the latest source.</p>
+<ul class="downloads" id="downloads">
+  <li data-os="mac"><span class="what">macOS, Apple silicon</span>
+    <span><a href="https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-mac-arm64.dmg">BreckStar-mac-arm64.dmg</a> <span class="size" data-file="BreckStar-mac-arm64.dmg"></span></span></li>
+  <li data-os="mac"><span class="what">macOS, Intel</span>
+    <span><a href="https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-mac-x64.dmg">BreckStar-mac-x64.dmg</a> <span class="size" data-file="BreckStar-mac-x64.dmg"></span></span></li>
+  <li data-os="win"><span class="what">Windows installer (x64 and ARM)</span>
+    <span><a href="https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-win-setup.exe">BreckStar-win-setup.exe</a> <span class="size" data-file="BreckStar-win-setup.exe"></span></span></li>
+  <li data-os="win"><span class="what">Windows, no install (x64)</span>
+    <span><a href="https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-win-portable-x64.exe">BreckStar-win-portable-x64.exe</a> <span class="size" data-file="BreckStar-win-portable-x64.exe"></span></span></li>
+  <li data-os="linux"><span class="what">Linux (x64)</span>
+    <span><a href="https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-linux-x86_64.AppImage">BreckStar-linux-x86_64.AppImage</a> <span class="size" data-file="BreckStar-linux-x86_64.AppImage"></span></span></li>
+</ul>
+<p class="built" id="built"><a href="https://github.com/jbreckman/breckstar/releases/tag/latest">All files of the latest build</a></p>
+
+<h2>Opening it the first time</h2>
+<p>The apps aren't signed with a paid developer certificate, so your computer
+asks before it opens them the first time.</p>
+<dl>
+  <dt>macOS</dt>
+  <dd>Open the .dmg and drag BreckStar to Applications. Open it once: macOS says
+  it can't check it. Then go to <em>System Settings → Privacy &amp; Security</em>,
+  scroll down and choose <em>Open Anyway</em>.</dd>
+  <dt>Windows</dt>
+  <dd>If SmartScreen says <em>Windows protected your PC</em>, choose
+  <em>More info → Run anyway</em>.</dd>
+  <dt>Linux</dt>
+  <dd>Make the AppImage executable (<kbd>chmod +x</kbd>) and run it.</dd>
+</dl>
+
+<h2>Getting started</h2>
+<dl>
+  <dt><kbd>D</kbd> at the Opening Menu</dt>
+  <dd>Opens a document, or makes a new one.</dd>
+  <dt><kbd>^J</kbd></dt>
+  <dd>Help. <kbd>^K</kbd>, <kbd>^O</kbd>, <kbd>^P</kbd> and <kbd>^Q</kbd> show their menus if you pause.</dd>
+  <dt><kbd>^KD</kbd></dt>
+  <dd>Saves and goes back to the Opening Menu.</dd>
+  <dt><kbd>F12</kbd></dt>
+  <dd>Settings: screen size, colours, fonts and keyboard.</dd>
+</dl>
+
+<footer>
+  <p><a href="https://github.com/jbreckman/breckstar">Source code and documentation on GitHub</a></p>
+  <p>WordStar is a trademark of its owner. BreckStar is not affiliated with or
+  endorsed by them.</p>
+</footer>
+
+<script>
+  // Put the downloads for this computer first.
+  (function () {
+    var ua = navigator.userAgent;
+    var os = /Mac/.test(ua) && !/iPhone|iPad/.test(ua) ? "mac"
+      : /Windows/.test(ua) ? "win"
+      : /Linux/.test(ua) && !/Android/.test(ua) ? "linux" : null;
+    if (!os) return;
+    var list = document.getElementById("downloads");
+    var mine = Array.prototype.filter.call(list.children, function (li) { return li.dataset.os === os; });
+    mine.reverse().forEach(function (li) { li.classList.add("mine"); list.insertBefore(li, list.firstChild); });
+  })();
+
+  // Show sizes and when the build was made, if GitHub will tell us.
+  fetch("https://api.github.com/repos/jbreckman/breckstar/releases/tags/latest")
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rel) {
+      if (!rel) return;
+      (rel.assets || []).forEach(function (a) {
+        var el = document.querySelector('[data-file="' + a.name + '"]');
+        if (el) el.textContent = (a.size / 1048576).toFixed(0) + " MB";
+      });
+      var when = new Date(rel.published_at || rel.created_at);
+      var built = document.getElementById("built");
+      built.insertBefore(document.createTextNode("Built " + when.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) + ". "), built.firstChild);
+    })
+    .catch(function () {});
+</script>
+</body>
+</html>

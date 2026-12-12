@@ -1,5 +1,10 @@
 # BreckStar
 
+[![Build](https://github.com/jbreckman/breckstar/actions/workflows/build.yml/badge.svg)](https://github.com/jbreckman/breckstar/actions/workflows/build.yml)
+
+**[Run it in your browser](https://jbreckman.github.io/breckstar/app/)** ·
+**[Download for macOS, Windows or Linux](https://jbreckman.github.io/breckstar/)**
+
 BreckStar is a recreation of WordStar Professional Release 5 (1988) that runs as a desktop
 app (Electron, macOS / Windows / Linux) and in a web browser. The screens,
 menus, dialog boxes, messages and keystrokes follow the Release 5 manual. It
@@ -198,7 +203,35 @@ where to send the output, pausing, form feeds, nondocument and copies.
 / `.RV` / `.IF` and the other merge commands, index (`I`) and table of
 contents (`T`) are supported.
 
-## Installers
+## Downloads
+
+The [download page](https://jbreckman.github.io/breckstar/) always has the
+newest build. The files are also on the
+[latest release](https://github.com/jbreckman/breckstar/releases/tag/latest).
+
+| System | File |
+| --- | --- |
+| macOS, Apple silicon | [BreckStar-mac-arm64.dmg](https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-mac-arm64.dmg) |
+| macOS, Intel | [BreckStar-mac-x64.dmg](https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-mac-x64.dmg) |
+| Windows installer (x64 and ARM) | [BreckStar-win-setup.exe](https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-win-setup.exe) |
+| Windows, no install (x64) | [BreckStar-win-portable-x64.exe](https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-win-portable-x64.exe) |
+| Linux (x64) | [BreckStar-linux-x86_64.AppImage](https://github.com/jbreckman/breckstar/releases/download/latest/BreckStar-linux-x86_64.AppImage) |
+
+### How they are built
+
+Nothing built is kept in the repository. On every push to `master`,
+[the Build workflow](.github/workflows/build.yml) runs on GitHub Actions:
+
+1. **Tests:** the typecheck and the unit tests.
+2. **Installers:** built on GitHub's macOS, Windows and Linux machines.
+3. **Release:** the installers replace the files of the release tagged
+   `latest`, so the download links never change.
+4. **Site:** `site/index.html` (the download page) and the browser version
+   (in `app/`) are published to GitHub Pages.
+
+You can also start it by hand from the Actions tab (*Run workflow*).
+
+### Installers you build yourself
 
 `npm run dist` writes these to `release/`:
 
@@ -214,10 +247,12 @@ under *Open With*. The Windows installer installs for the current user only,
 so it does not register file types: use *Open with* there. Files with no
 extension can be opened with *Open With* or dragged onto the window.
 
-The apps are not signed with a developer certificate. On a Mac,
-right-click the app and choose *Open* the first time, or allow it under
-*System Settings → Privacy & Security*. On Windows, choose *More info → Run
-anyway* in the SmartScreen warning.
+The apps are not signed with a developer certificate, so the computer asks
+before opening them the first time:
+- **macOS:** open the app once, then choose *Open Anyway* under *System
+  Settings → Privacy & Security*.
+- **Windows:** choose *More info → Run anyway* in the SmartScreen warning.
+- **Linux:** make the AppImage executable (`chmod +x`).
 
 ## Differences from the original
 
