@@ -263,9 +263,12 @@ export class TouchControls {
     });
   }
 
-  /** Taps and swipes on the screen. */
+  /**
+   * Taps and swipes on the screen. A mouse click works like a tap (on any
+   * machine, toolbar or not), but dragging the mouse does not scroll.
+   */
   private listenPointer() {
-    let start: { x: number; y: number; id: number; moved: number } | null = null;
+    let start: { x: number; y: number; id: number; moved: number; mouse: boolean } | null = null;
     const cell = (x: number, y: number) => {
       const r = this.canvas.getBoundingClientRect();
       const fb = this.app.fb;
@@ -276,11 +279,12 @@ export class TouchControls {
       };
     };
     this.canvas.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse") return;
-      start = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: 0 };
+      const mouse = e.pointerType === "mouse";
+      if (mouse && e.button !== 0) return;
+      start = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: 0, mouse };
     });
     this.canvas.addEventListener("pointermove", (e) => {
-      if (!start || e.pointerId !== start.id) return;
+      if (!start || e.pointerId !== start.id || start.mouse) return;
       const { h } = cell(e.clientX, e.clientY);
       const rows = Math.trunc((e.clientY - start.y) / h);
       // Finger up = text up = scroll down (^Z); finger down = ^W.
@@ -298,7 +302,8 @@ export class TouchControls {
       const s = start;
       start = null;
       if (s.moved || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 12) return;
-      if (this.wantKeyboard && this.enabled) this.focusKeyboard();
+      // A mouse means a real keyboard: never bring up the on-screen one.
+      if (!s.mouse && this.wantKeyboard && this.enabled) this.focusKeyboard();
       const { row, col } = cell(e.clientX, e.clientY);
       const hot = this.app.fb.hotAt(row, col);
       if (hot) {

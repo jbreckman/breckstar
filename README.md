@@ -184,6 +184,9 @@ screen) a row of keys appears under the WordStar screen:
 
 The screen shrinks to stay above the on-screen keyboard.
 
+With a mouse, clicking does what a tap does (on any computer, with or
+without the toolbar): click a highlighted key, a file or the text.
+
 ### Printing
 
 `P` at the Opening Menu, or `^KP` then `P` while editing, opens the Print
