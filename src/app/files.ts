@@ -1,0 +1,480 @@
+/**
+ * File commands: opening and saving documents (.BAK backups), ^KR ^KW, copy,
+ * rename, delete, protect, logged drive/directory, run a command, the
+ * clipboard, and printing from the editor.
+ */
+import { Line, SEP_HARD, SEP_SOFT, SOFT_SPACE, splitFlat } from "../core/doc";
+import { asciiFold } from "../core/rich";
+import { isRepresentable } from "../core/cp437";
+import { kindForName, loadDocument, loadNondocument, saveDocument, saveNondocument } from "../formats/io";
+import { errorCode } from "../platform/errors";
+import { escapeRich, wrapText, type App } from "./app";
+import { Editor } from "./editor";
+import { printDialog } from "./printing";
+import { rememberAnswer, TextPanel } from "./ui";
+
+const OPEN_HELP = [
+  "Type the name of the document to create or change.",
+  "Include drive and directory if they are different from current.",
+  "",
+  "The directory, if on, displays the names of existing files you may",
+  "change. To create a new document, type a new name and press Enter.",
+  "",
+];
+
+/** Ask for a file name; returns the resolved path, or null if cancelled. */
+export async function askFile(app: App, question: string, before: string[] = [], recall?: string): Promise<{ path: string; typed: string } | null> {
+  for (;;) {
+    const r = await app.prompt(question, { file: true, recall, before, maxLength: 64 });
+    if (r.kind !== "ok") return null;
+    const typed = r.value.trim();
+    if (!typed) return null;
+    if (/[<>|"*?]/.test(typed.replace(/^[A-Za-z]:/, ""))) {
+      await app.message("That filename contains invalid characters.");
+      continue;
+    }
+    const path = app.resolvePath(typed);
+    // A directory picked or typed: log into it and ask again.
+    const st = await app.host.fs.stat(path).catch(() => null);
+    if (st?.isDir) {
+      app.logged = path;
+      await app.directory.load(path);
+      continue;
+    }
+    return { path, typed };
+  }
+}
+
+/** D / N at the Opening Menu. Returns the editor, or null. */
+export async function openDocument(app: App, nondoc: boolean, presetName?: string): Promise<Editor | null> {
+  const fs = app.host.fs;
+  for (;;) {
+    let picked: { path: string; typed: string } | null;
+    if (presetName) {
+      picked = { path: app.resolvePath(presetName), typed: presetName };
+      presetName = undefined;
+    } else picked = await askFile(app, "Document to open?", OPEN_HELP, "open");
+    if (!picked) return null;
+    let path = (await app.findExisting(picked.path)) ?? picked.path;
+    const exists = !!(await fs.stat(path).catch(() => null));
+    const base = fs.basename(path).toUpperCase();
+    if (/\.\$[A-Z]\$$/.test(base)) {
+      await app.message("Can't edit temporary files (files with $ in name extension).");
+      continue;
+    }
+    rememberAnswer("open", picked.typed);
+    rememberAnswer("print", picked.typed);
+    if (!exists) {
+      if (app.helpLevel >= 2) {
+        const a = await app.ask("Can't find that file. Create a new one (Y/N)?");
+        if (a === null) return null;
+        if (!a) continue;
+      }
+      path = picked.path;
+      const kind = nondoc ? "nondoc" : kindForName(path);
+      return new Editor(app, path, [{ text: "", end: "eof" }], nondoc, kind, null, new Map(), false);
+    }
+    try {
+      const st = await fs.stat(path);
+      const bytes = await fs.read(path);
+      const isBak = base.endsWith(".BAK");
+      const prot = !!st?.readonly || isBak;
+      if (nondoc) {
+        return new Editor(app, path, loadNondocument(bytes, path), true, "nondoc", null, new Map(), prot);
+      }
+      const loaded = await loadDocument(bytes, path);
+      const ed = new Editor(app, path, loaded.lines, false, loaded.kind, loaded.header, loaded.blobs, prot);
+      if (loaded.warning) {
+        app.view = ed;
+        await app.message(loaded.warning);
+      }
+      return ed;
+    } catch (e) {
+      await app.message(e instanceof Error ? e.message : "Can't find that file. It may be misspelled or on a different disk or directory.");
+    }
+  }
+}
+
+/** Backup name: the extension is replaced with .BAK (a name without one gets .BAK added). */
+export function backupName(app: App, path: string): string {
+  const fs = app.host.fs;
+  const base = fs.basename(path);
+  const dot = base.lastIndexOf(".");
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  return fs.join(fs.dirname(path), stem + ".BAK");
+}
+
+export async function encodeEditor(ed: Editor, lines: Line[] = ed.doc.lines): Promise<Uint8Array> {
+  if (ed.nondoc) return saveNondocument(lines);
+  return saveDocument(lines, ed.kind, {
+    header: ed.header,
+    blobs: ed.blobs,
+    highBitWordEnds: ed.app.settings.highBitWordEnds,
+    title: ed.app.host.fs.basename(ed.path),
+  });
+}
+
+/** Save the document (^KS ^KD ^KX). Returns false if it could not be saved. */
+export async function save(ed: Editor): Promise<boolean> {
+  const app = ed.app;
+  const fs = app.host.fs;
+  if (ed.protectedFile) {
+    if (!ed.doc.modified) return true;
+    await app.message("That document is protected.");
+    return false;
+  }
+  ed.waiting = true;
+  app.redraw();
+  await new Promise((r) => setTimeout(r, 0));
+  try {
+    const data = await encodeEditor(ed);
+    const st = await fs.stat(ed.path).catch(() => null);
+    if (st?.readonly) {
+      await app.message("That document is protected.");
+      return false;
+    }
+    if (st && app.settings.backups) {
+      const bak = backupName(app, ed.path);
+      if (bak !== ed.path) {
+        try {
+          const bst = await fs.stat(bak).catch(() => null);
+          if (bst && !bst.readonly) await fs.remove(bak);
+          if (!bst || !bst.readonly) await fs.copy(ed.path, bak);
+        } catch {
+          /* a backup that can't be made doesn't stop the save */
+        }
+      }
+    }
+    await fs.write(ed.path, data);
+    ed.doc.modified = false;
+    await app.directory.load(app.logged);
+    return true;
+  } catch (e) {
+    const code = errorCode(e);
+    await app.message(
+      code === "EACCES" || code === "EPERM"
+        ? "That document is protected."
+        : `Can't continue--disk full or disk error. If full, use ^KJ to erase files to make room. (${escapeRich(e instanceof Error ? e.message : String(e))})`,
+    );
+    return false;
+  } finally {
+    ed.waiting = false;
+  }
+}
+
+/** Ask before replacing an existing file. Returns false to ask for another name. */
+async function confirmOverwrite(app: App, path: string): Promise<boolean | null> {
+  const st = await app.host.fs.stat(path).catch(() => null);
+  if (!st) return true;
+  return app.ask("That file already exists. Overwrite (Y/N)?");
+}
+
+/** Lines of the marked block (regular or column). */
+function blockLines(ed: Editor): Line[] {
+  if (ed.columnMode) {
+    const rows: Line[] = [];
+    const x0 = ed.displayColOf(ed.blockB);
+    const x1 = ed.displayColOf(ed.blockK);
+    for (let l = ed.blockB.line; l <= ed.blockK.line; l++) {
+      if (!ed.nondoc && ed.doc.text(l).startsWith(".")) continue;
+      const a = ed.colAtDisplay(l, x0);
+      const b = ed.colAtDisplay(l, x1);
+      rows.push({ text: ed.doc.text(l).slice(a, Math.max(a, b)), end: "hard" });
+    }
+    rows.push({ text: "", end: "eof" });
+    return rows;
+  }
+  const { texts, ends } = splitFlat(ed.blockText());
+  return texts.map((t, i) => ({ text: t, end: i < ends.length ? ends[i] : "eof" }));
+}
+
+/** ^KW: write the block to a file. */
+export async function writeBlock(ed: Editor) {
+  const app = ed.app;
+  for (;;) {
+    const f = await askFile(app, "Write block to which file?", ["Type the name of the file to write the marked block to.", ""], "write");
+    if (!f) return;
+    const ok = await confirmOverwrite(app, f.path);
+    if (ok === null) return;
+    if (!ok) continue;
+    try {
+      const lines = blockLines(ed);
+      const data = ed.nondoc
+        ? saveNondocument(lines)
+        : await saveDocument(lines, kindForName(f.path), { header: null, blobs: ed.blobs, highBitWordEnds: app.settings.highBitWordEnds, title: app.host.fs.basename(f.path) });
+      await app.host.fs.write(f.path, data);
+      await app.directory.load(app.logged);
+    } catch {
+      await app.message("Can't create a file. The disk may be full, or there was a disk write error.");
+    }
+    return;
+  }
+}
+
+/** ^KR: insert a file at the cursor; it becomes the marked block. */
+export async function readFile(ed: Editor) {
+  const app = ed.app;
+  if (await ed.refuseIfProtected()) return;
+  const f = await askFile(app, "Document to insert?", ["Type the name of the file to insert at the cursor.", ""], "read");
+  if (!f) return;
+  const path = await app.findExisting(f.path);
+  if (!path) {
+    await app.message("Can't find that file. It may be misspelled or on a different disk or directory.");
+    return;
+  }
+  let lines: Line[];
+  try {
+    const bytes = await app.host.fs.read(path);
+    lines = ed.nondoc ? loadNondocument(bytes, path) : (await loadDocument(bytes, path)).lines;
+  } catch (e) {
+    await app.message(e instanceof Error ? e.message : "Can't read that file.");
+    return;
+  }
+  // Drop the empty last line of a file that ends with a return.
+  if (lines.length > 1 && lines[lines.length - 1].text === "") lines = lines.slice(0, -1).map((l, i, a) => (i === a.length - 1 ? { ...l, end: "hard" } : l));
+  const flat = lines.map((l, i) => l.text + (i < lines.length - 1 || l.end !== "eof" ? (l.end === "soft" ? SEP_SOFT : SEP_HARD) : "")).join("");
+  const at = { ...ed.cursor };
+  const end = ed.doc.insert(at, flat);
+  ed.blockB.setTo(at);
+  ed.blockK.setTo(end);
+  ed.blockHidden = false;
+  ed.cursor = at;
+}
+
+/** O / ^KO: copy a file. */
+export async function copyFile(app: App, ed?: Editor) {
+  void ed;
+  const from = await askFile(app, "Name of file to copy from?", [], "copy-from");
+  if (!from) return;
+  const src = await app.findExisting(from.path);
+  if (!src) return void (await app.message("Can't find that file. It may be misspelled or on a different disk or directory."));
+  for (;;) {
+    const to = await askFile(app, "Name of file to copy to?", [], "copy-to");
+    if (!to) return;
+    const ok = await confirmOverwrite(app, to.path);
+    if (ok === null) return;
+    if (!ok) continue;
+    try {
+      const st = await app.host.fs.stat(to.path).catch(() => null);
+      if (st) await app.host.fs.remove(to.path);
+      await app.host.fs.copy(src, to.path);
+    } catch (e) {
+      await app.message(errorCode(e) === "EACCES" ? "That document is protected." : "Can't create a file. The disk may be full, or there was a disk write error.");
+    }
+    await app.directory.load(app.logged);
+    return;
+  }
+}
+
+/** E / ^KE: rename a file. */
+export async function renameFile(app: App, ed?: Editor) {
+  const from = await askFile(app, "Name of file to rename?", [], "rename-from");
+  if (!from) return;
+  const src = await app.findExisting(from.path);
+  if (!src) return void (await app.message("Can't find that file. It may be misspelled or on a different disk or directory."));
+  if (ed && src === ed.path) return void (await app.message("Cannot rename document being edited."));
+  const to = await askFile(app, "New name?", [], "rename-to");
+  if (!to) return;
+  if (await app.host.fs.stat(to.path).catch(() => null)) {
+    if (app.host.fs.caseSensitive || to.path.toUpperCase() !== src.toUpperCase()) {
+      return void (await app.message("Can't rename that file. The name you chose is already in use."));
+    }
+  }
+  try {
+    await app.host.fs.rename(src, to.path);
+  } catch (e) {
+    await app.message(errorCode(e) === "EACCES" ? "That document is protected." : "File won't rename.");
+  }
+  await app.directory.load(app.logged);
+}
+
+/** Y / ^KJ: delete a file (wildcards allowed). */
+export async function deleteFile(app: App, ed?: Editor) {
+  const r = await app.prompt("Name of file to delete?", { file: true, recall: "delete", maxLength: 64 });
+  if (r.kind !== "ok" || !r.value.trim()) return;
+  const typed = r.value.trim();
+  const fs = app.host.fs;
+  let targets: string[] = [];
+  if (/[*?]/.test(typed)) {
+    const full = app.resolvePath(typed);
+    const dir = fs.dirname(full);
+    const pat = new RegExp("^" + fs.basename(full).replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i");
+    try {
+      targets = (await fs.list(dir)).filter((e) => !e.isDir && pat.test(e.name)).map((e) => fs.join(dir, e.name));
+    } catch {
+      return void (await app.message("Can't find that directory path. It may be misspelled, incomplete, or doesn't exist."));
+    }
+    if (!targets.length) return void (await app.message("Can't delete that file. It may be misspelled or on a different drive or directory."));
+    const ok = await app.ask(`Delete ${targets.length} file${targets.length === 1 ? "" : "s"} matching ${typed} (Y/N)?`);
+    if (ok !== true) return;
+  } else {
+    const p = await app.findExisting(app.resolvePath(typed));
+    if (!p) return void (await app.message("Can't delete that file. It may be misspelled or on a different drive or directory."));
+    targets = [p];
+  }
+  for (const t of targets) {
+    if (ed && t === ed.path) {
+      await app.message("Can't delete the file being edited.");
+      continue;
+    }
+    const st = await fs.stat(t).catch(() => null);
+    if (st?.readonly) {
+      await app.message("That document is protected.");
+      continue;
+    }
+    try {
+      await fs.remove(t);
+    } catch {
+      await app.message("Can't delete that file. Operating system error.");
+    }
+  }
+  await app.directory.load(app.logged);
+}
+
+/** C at the Opening Menu: protect or unprotect a file. */
+export async function protectFile(app: App) {
+  const f = await askFile(app, "Name of file to protect or unprotect?", [], "protect");
+  if (!f) return;
+  const p = await app.findExisting(f.path);
+  if (!p) return void (await app.message("Can't find that file. It may be misspelled or on a different disk or directory."));
+  const st = await app.host.fs.stat(p);
+  const name = app.displayName(p);
+  const a = await app.ask(st?.readonly ? `${name} is protected. Unprotect it (Y/N)?` : `${name} is not protected. Protect it (Y/N)?`);
+  if (a !== true) return;
+  try {
+    await app.host.fs.setReadonly(p, !st?.readonly);
+  } catch {
+    await app.message("Can't change the protection of that file.");
+  }
+  await app.directory.load(app.logged);
+}
+
+/** L / ^KL: change the logged drive/directory. */
+export async function changeLogged(app: App) {
+  const fs = app.host.fs;
+  const drives = await fs.drives().catch(() => [] as string[]);
+  const isDos = fs.sep === "\\";
+  const before = [
+    "The logged disk drive is where WordStar will get a document if you",
+    "do not specify a drive letter as you enter a document name.",
+    "",
+    `The logged ${isDos ? "disk drive" : "directory"} is currently:  {${escapeRich(app.logged)}}`,
+    "",
+    "You may also specify a directory path name. For example, if you",
+    isDos ? "wanted to log onto the directory TESTDIR on drive C, you would" : "wanted to log onto the directory TESTDIR in your home folder, you would",
+    isDos ? "type C:\\TESTDIR here." : "type ~/TESTDIR here.  (.. moves up one level; / is the top.)",
+    "",
+  ];
+  if (drives.length) before.push(`Legal drives are:  ${drives.map((d) => d.replace(/[:\\/]+$/, "")).join(" ")}`, "");
+  for (;;) {
+    const r = await app.prompt(isDos ? "What would you like the new logged drive to be?" : "What would you like the new logged directory to be?", {
+      file: true,
+      recall: "logged",
+      before,
+      maxLength: 64,
+    });
+    if (r.kind !== "ok" || !r.value.trim()) return;
+    const path = app.resolvePath(r.value.trim().replace(/[\\/]$/, "") || r.value.trim());
+    const st = await fs.stat(path).catch(() => null);
+    if (!st || !st.isDir) {
+      await app.message("Can't find that directory path. It may be misspelled, incomplete, or doesn't exist.");
+      continue;
+    }
+    app.logged = path;
+    await app.directory.load(path);
+    return;
+  }
+}
+
+/** R / ^KF: run an operating system command. */
+export async function runCommand(app: App) {
+  const run = app.host.runCommand;
+  if (!run) {
+    await app.message("Running operating system commands is not available when WordStar runs in a web browser.");
+    return;
+  }
+  const r = await app.prompt("Command?", { recall: "command", maxLength: 200, before: ["Type an operating system command to run, then press Enter.", ""] });
+  if (r.kind !== "ok" || !r.value.trim()) return;
+  let out: string;
+  try {
+    const res = await run(r.value.trim(), app.logged);
+    out = res.output + (res.code ? `\n(exit code ${res.code})` : "");
+  } catch (e) {
+    out = "Can't execute command. " + (e instanceof Error ? e.message : "");
+  }
+  const lines = out
+    .replace(/\r/g, "")
+    .split("\n")
+    .flatMap((l) => wrapText(asciiFold(l).replace(/[^\x20-\x7E]/g, (c) => (isRepresentable(c) ? c : "?")), app.fb.cols - 1));
+  const height = app.fb.rows - 3;
+  let top = Math.max(0, lines.length - height);
+  await app.withPanel(
+    new TextPanel(() => [...lines.slice(top, top + height).map(escapeRich), "", "Press any key to return to WordStar."]),
+    async () => {
+      for (;;) {
+        const k = (await app.input.next()).k;
+        if (k === "^W" || k === "^E") top = Math.max(0, top - 1);
+        else if (k === "^Z" || k === "^X") top = Math.min(Math.max(0, lines.length - height), top + 1);
+        else return;
+      }
+    },
+  );
+  await app.directory.load(app.logged);
+}
+
+/** ^O in a nondocument: tab width. */
+export async function nondocTabWidth(ed: Editor) {
+  const app = ed.app;
+  const r = await app.prompt(`Tab width (1, 2, 4, 8 or 16, currently ${ed.tabWidth})?`, { maxLength: 2, recall: "tabwidth" });
+  if (r.kind !== "ok" || !r.value.trim()) return;
+  const n = Number(r.value.trim());
+  if (![1, 2, 4, 8, 16].includes(n)) return void (await app.message("The tab width must be 1, 2, 4, 8 or 16."));
+  ed.tabWidth = n;
+}
+
+/** Copy the marked block to the system clipboard as plain text. */
+export async function copyToClipboard(ed: Editor) {
+  if (!ed.blockValid()) return void (await ed.app.message("You have not yet defined a block. Use ^KB and ^KK."));
+  const lines = blockLines(ed);
+  let out = "";
+  lines.forEach((l, i) => {
+    let t = l.text;
+    if (!ed.nondoc) t = t.replace(/[\x00-\x08\x0B-\x1D\uE100-\uF8FF]/g, "").replace(/\x1E/g, "").replace(/\x1F/g, "-");
+    if (l.end === "soft") {
+      t = t.replace(new RegExp(SOFT_SPACE + "+", "g"), "").replace(/\x1F$|-$/, (m) => (m === "-" ? "" : ""));
+      out += t.replace(/\s*$/, " ");
+    } else {
+      out += t.replace(new RegExp(SOFT_SPACE, "g"), i === 0 || lines[i - 1].end !== "soft" ? " " : "") + (i < lines.length - 1 ? "\n" : "");
+    }
+  });
+  await ed.app.host.clipboardWrite(out.replace(/[ ]+\n/g, "\n"));
+}
+
+/** Paste text from the system clipboard at the cursor (as typed text, with hard returns). */
+export async function paste(ed: Editor, text?: string) {
+  if (await ed.refuseIfProtected()) return;
+  const raw = text ?? (await ed.app.host.clipboardRead());
+  if (!raw) return;
+  const clean = asciiFold(raw.replace(/\r\n?/g, "\n"))
+    .split("")
+    .map((c) => (c === "\n" || c === "\t" ? c : c.charCodeAt(0) < 32 ? "" : isRepresentable(c) ? c : "?"))
+    .join("");
+  const flat = ed.nondoc ? clean.replace(/\n/g, SEP_HARD) : clean.replace(/\t/g, "        ").replace(/\n/g, SEP_HARD);
+  ed.cursor = ed.doc.insert(ed.cursor, flat);
+}
+
+/** ^KP (asks merge or regular) and Ctrl-PrtSc (save, then print this file). */
+export async function printFromEditor(ed: Editor, askMerge: boolean, thisFile: boolean) {
+  const app = ed.app;
+  let merge = false;
+  if (askMerge) {
+    const a = await app.ask("Merge print (Y/N)?");
+    if (a === null) return;
+    merge = a;
+  }
+  await printDialog(app, {
+    merge,
+    fileName: thisFile ? ed.displayName : undefined,
+    editing: { path: ed.path, modified: ed.doc.modified },
+  });
+}

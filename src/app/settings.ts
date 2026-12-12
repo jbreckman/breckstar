@@ -1,0 +1,192 @@
+/**
+ * User settings (the WSCHANGE equivalents plus display options), persisted
+ * by the host.
+ */
+
+export type CtrlChoice = "ctrl" | "meta" | "alt" | "ctrl+meta" | "ctrl+alt";
+
+export interface ShorthandDef {
+  description: string;
+  /** Key sequence in WordStar notation ("^B", "Sincerely,^M^M"). */
+  definition: string;
+}
+
+export interface Settings {
+  version: 1;
+  theme: string;
+  font: string;
+  /** CSS pixels per font pixel, or "auto". */
+  zoom: number | "auto";
+  fillWindow: boolean;
+  classicRows: number;
+  crtAspect: boolean;
+  cursorBlink: boolean;
+  /** Which physical modifier key(s) act as WordStar's Ctrl key. */
+  ctrlKey: CtrlChoice;
+  /** Cmd+C / Cmd+V (Mac) and Ctrl+Ins / Shift+Ins copy the block / paste. */
+  clipboardKeys: boolean;
+  /** Help level WordStar starts with (0-3). */
+  helpLevel: number;
+  /** Delay (ms) before a prefix menu (^K ^O ^P ^Q) appears. */
+  menuDelay: number;
+  /** Function key assignments: "F1", "S-F1", "C-F1", "A-F1" ... -> key sequence in WordStar notation. */
+  fkeys: Record<string, string>;
+  /** Show the function-key labels at the bottom of the screen. */
+  showFkeyLabels: boolean;
+  /** Labels shown for F1-F10 (bottom row) and Shift-F1..F10 (top row). */
+  fkeyLabels: Record<string, string>;
+  /** Make a .BAK copy when saving over a file. */
+  backups: boolean;
+  /** Write WordStar 3/4 style high-bit word ends when saving documents. */
+  highBitWordEnds: boolean;
+  /** Show file names in upper case in the directory, as DOS does. */
+  uppercaseNames: boolean;
+  /** File extensions hidden from the directory display. */
+  hiddenExtensions: string[];
+  /** Unerase buffer size in characters (^U). */
+  unerasePool: number;
+  /** Beep (e.g. typing past the margin with word wrap off). */
+  beep: boolean;
+  shorthand: Record<string, ShorthandDef>;
+  /** Shorthand memory in bytes (WSCHANGE's setting; WordStar ships with 512). */
+  shorthandSpace: number;
+  personalDictionary: string[];
+  /** Default hyphen help, justification, etc. for new editing sessions. */
+  hyphenHelp: boolean;
+  /** Logged directory to start in ("" = host default). */
+  startDirectory: string;
+  /** Index: "index every word" default. */
+  indexEveryWord: boolean;
+  /** Default printer name at "Name of printer?". */
+  defaultPrinter: string;
+}
+
+/** WordStar Professional 4 function keys (keyboard template), WordStar notation. */
+export const DEFAULT_FKEYS: Record<string, string> = {
+  F1: "^J",
+  F2: "^U",
+  F3: "^PS",
+  F4: "^PB",
+  F5: "^Y",
+  F6: "^T",
+  F7: "^B",
+  F8: "{Ruler}",
+  F9: "^KS",
+  F10: "^KD",
+  "S-F1": "^OD",
+  "S-F2": "^OC",
+  "S-F3": "^QL",
+  "S-F4": "^QN",
+  "S-F5": "^KY",
+  "S-F6": "^KH",
+  "S-F7": "^KV",
+  "S-F8": "^KC",
+  "S-F9": "^KB",
+  "S-F10": "^KK",
+  "C-F1": "^QF",
+  "C-F2": "^L",
+  "C-F3": "^QA",
+  "C-F4": "^QI",
+  "C-F5": "^QY",
+  "C-F6": "^Q{Del}",
+  "C-F7": "^QU",
+  "C-F8": "^OO",
+  "C-F9": "^QS",
+  "C-F10": "^QD",
+  "A-F1": "│",
+  "A-F2": "─",
+  "A-F3": "┌",
+  "A-F4": "┐",
+  "A-F5": "└",
+  "A-F6": "┘",
+  "A-F7": "┬",
+  "A-F8": "┴",
+  "A-F9": "├",
+  "A-F10": "┤",
+};
+
+/** The labels WordStar shows on the bottom two lines of the editing screen. */
+export const DEFAULT_FKEY_LABELS: Record<string, string> = {
+  F1: "Help",
+  F2: "Undo",
+  F3: "Undrlin",
+  F4: "Bold",
+  F5: "DelLine",
+  F6: "DelWord",
+  F7: "Align",
+  F8: "Ruler",
+  F9: "Save &",
+  F10: "Done",
+  "S-F1": "Display",
+  "S-F2": "Center",
+  "S-F3": "ChkRest",
+  "S-F4": "ChkWord",
+  "S-F5": "Del Blk",
+  "S-F6": "HideBlk",
+  "S-F7": "MoveBlk",
+  "S-F8": "CopyBlk",
+  "S-F9": "Beg Blk",
+  "S-F10": "End Blk",
+};
+
+/** The shorthand definitions WordStar ships with (Shorthand Menu, p.239). */
+export const DEFAULT_SHORTHAND: Record<string, ShorthandDef> = {
+  C: { description: "Center", definition: "^OC" },
+  M: { description: "Memo", definition: "Memorandum" },
+  P: { description: "Previous Paragraph", definition: "^A^QH^M^F" },
+  S: { description: "Sincerely", definition: "Sincerely,^M^M^M" },
+  T: { description: "Transpose Word", definition: "^T^F^U" },
+};
+
+export function defaultSettings(os: string): Settings {
+  return {
+    version: 1,
+    theme: "mono",
+    font: "vga9x16",
+    zoom: "auto",
+    fillWindow: true,
+    classicRows: 25,
+    crtAspect: false,
+    cursorBlink: true,
+    ctrlKey: "ctrl",
+    clipboardKeys: true,
+    helpLevel: 3,
+    menuDelay: 1000,
+    fkeys: { ...DEFAULT_FKEYS },
+    showFkeyLabels: true,
+    fkeyLabels: { ...DEFAULT_FKEY_LABELS },
+    backups: true,
+    highBitWordEnds: false,
+    uppercaseNames: os !== "linux",
+    hiddenExtensions: [".COM", ".EXE", ".OVR", ".$A$", ".$B$", ".$C$", ".DS_STORE"],
+    unerasePool: 500,
+    beep: true,
+    shorthand: structuredClone(DEFAULT_SHORTHAND),
+    shorthandSpace: 512,
+    personalDictionary: [],
+    hyphenHelp: false,
+    startDirectory: "",
+    indexEveryWord: false,
+    defaultPrinter: "SYSTEM",
+  };
+}
+
+/** Merge stored settings over the defaults, ignoring anything malformed. */
+export function mergeSettings(stored: unknown, os: string): Settings {
+  const s = defaultSettings(os);
+  if (!stored || typeof stored !== "object") return s;
+  const o = stored as Record<string, unknown>;
+  for (const k of Object.keys(s) as (keyof Settings)[]) {
+    if (!(k in o)) continue;
+    const v = o[k];
+    const d = s[k];
+    if (typeof d === typeof v || (k === "zoom" && (v === "auto" || typeof v === "number"))) {
+      if (d && typeof d === "object" && !Array.isArray(d) && v && typeof v === "object") {
+        (s as unknown as Record<string, unknown>)[k] = { ...(d as object), ...(v as object) };
+      } else (s as unknown as Record<string, unknown>)[k] = v;
+    }
+  }
+  if (o.shorthand && typeof o.shorthand === "object") s.shorthand = o.shorthand as Record<string, ShorthandDef>;
+  s.helpLevel = Math.max(0, Math.min(3, Math.round(s.helpLevel)));
+  return s;
+}

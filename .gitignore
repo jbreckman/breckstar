@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-electron/
+release/
+*.log
+.DS_Store
+# The WordStar 4 manual is MicroPro's copyrighted document: kept locally, not committed.
+manual.pdf
