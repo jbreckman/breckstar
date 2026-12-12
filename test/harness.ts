@@ -5,7 +5,7 @@
  */
 import { App } from "../src/app/app";
 import { Editor } from "../src/app/editor";
-import { openingMenu } from "../src/app/opening";
+import { openFileAction, openingMenu } from "../src/app/opening";
 import { parseKeys } from "../src/app/keys";
 import { BrowserFileSystem, MemoryStore, VirtualDisk, type DiskRecord } from "../src/platform/browser";
 import type { Host } from "../src/platform/types";
@@ -79,6 +79,7 @@ export async function run(settings: Record<string, unknown> = {}): Promise<Runni
   } as unknown as App["renderer"];
   await app.init();
   app.openSettings = async () => {};
+  app.input.special.OpenFile = openFileAction(app);
   void openingMenu(app);
 
   const input = app.input as unknown as { waiter: unknown; queue: unknown[]; waitMs: number };

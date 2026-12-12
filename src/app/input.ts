@@ -61,9 +61,10 @@ export class Input {
 
   /**
    * Keys that run an action of their own wherever the program is waiting
-   * (e.g. the settings screen), then the wait continues.
+   * (e.g. the settings screen), then the wait continues. An action that
+   * returns true hands the key on to whoever is waiting, as well.
    */
-  special: Record<string, () => Promise<void>> = {};
+  special: Record<string, () => Promise<void | boolean>> = {};
   private inSpecial = false;
 
   async next(): Promise<Key> {
@@ -72,11 +73,13 @@ export class Input {
       const act = this.special[k.k];
       if (!act || this.inSpecial) return k;
       this.inSpecial = true;
+      let handOn = false;
       try {
-        await act();
+        handOn = (await act()) === true;
       } finally {
         this.inSpecial = false;
       }
+      if (handOn) return k;
       this.onIdle();
     }
   }

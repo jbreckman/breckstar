@@ -12,6 +12,7 @@ import { Interrupt } from "./input";
 import { OPENING_MENU } from "./menus";
 import { BoxPanel, drawBox, rememberAnswer, type Panel } from "./ui";
 import * as files from "./files";
+import { Editor } from "./editor";
 import { editSession } from "./windows";
 import { printDialog } from "./printing";
 import { openingHelp } from "./help";
@@ -52,6 +53,23 @@ function statusPanel(text: string): Panel {
       fb.fill(row, 0, fb.cols, 32, 0);
       fb.text(row, 0, text, F_BRIGHT);
     },
+  };
+}
+
+/**
+ * The OpenFile key's action: a file opened from the operating system (a
+ * double-click, Open With, a drop on the Dock icon) waits in app.pendingOpen.
+ * At the Opening Menu the key goes on to the menu, which opens it at once;
+ * while a document is being edited, it opens when that document is done.
+ */
+export function openFileAction(app: App): () => Promise<boolean> {
+  return async () => {
+    if (!app.pendingOpen) return false;
+    if (app.view instanceof OpeningMenu) return !app.panel;
+    if (app.view instanceof Editor) {
+      await app.message(`Finish with this document (^KD or ^KQ) and ${app.host.fs.basename(app.pendingOpen)} will open.`, { flush: false });
+    }
+    return false;
   };
 }
 

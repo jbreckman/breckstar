@@ -5,7 +5,7 @@
 import { createHost } from "./platform";
 import { App } from "./app/app";
 import { Editor } from "./app/editor";
-import { openingMenu } from "./app/opening";
+import { openFileAction, openingMenu } from "./app/opening";
 import { settingsScreen } from "./app/settings-ui";
 import { type Key, pcNames } from "./app/keys";
 import { F_BRIGHT } from "./screen/framebuffer";
@@ -25,11 +25,7 @@ async function main() {
   // Keys that act wherever the program is waiting.
   app.input.special = {
     Settings: () => settingsScreen(app),
-    OpenFile: async () => {
-      if (app.view instanceof Editor && app.pendingOpen) {
-        await app.message(`Finish with this document (^KD or ^KQ) and ${host.fs.basename(app.pendingOpen)} will open.`, { flush: false });
-      }
-    },
+    OpenFile: openFileAction(app),
     CloseRequest: async () => {
       const a = await app.ask("Modifications have not been saved. Quit WordStar anyway (Y/N)?");
       if (a) host.quit();
