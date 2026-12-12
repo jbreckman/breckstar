@@ -375,6 +375,8 @@ export class Editor implements View {
       fb.text(row + 1, x, digit, 0);
       const bot = (s.fkeyLabels["F" + n] ?? "").slice(0, w - 1).padEnd(w - 1);
       fb.text(row + 1, x + 1, bot, F_REVERSE);
+      fb.setHot(row, x, w, "S-F" + n);
+      fb.setHot(row + 1, x, w, "F" + n);
     }
   }
 
@@ -611,6 +613,8 @@ export class Editor implements View {
     // Commands end decimal-tab entry; Esc (shorthand, e.g. Esc = for the last math result) keeps it.
     if (k !== "^D" && k !== "^S" && k !== "Esc" && k.length > 1 && this.decimal) this.decimal = null;
     if (k.length === 1) return this.typeChar(k);
+    if (k === "Tap") return this.tapAt(key.at);
+    if (k === "PickFile") return;
     await command(this, key);
   }
 
@@ -956,6 +960,16 @@ export class Editor implements View {
   }
 
   /** Line shown at a screen row of the text window (or null for page breaks / past the end). */
+  /** A tap in the text area moves the cursor there. */
+  tapAt(at: { row: number; col: number } | undefined) {
+    if (!at) return;
+    const r = at.row - this.textTop;
+    if (r < 0 || r >= this.textRows) return;
+    const line = this.lineAtRow(r) ?? this.doc.lineCount - 1;
+    this.markPrev();
+    this.setCursor({ line, col: this.colAtDisplay(line, this.leftCol + at.col) });
+  }
+
   lineAtRow(r: number): number | null {
     const pag = this.pagination();
     const ri = this.topRow + r;

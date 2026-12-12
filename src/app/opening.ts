@@ -78,7 +78,20 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
       continue;
     }
     const key = await app.input.next();
-    if (key.k === "OpenFile") continue;
+    if (key.k === "OpenFile" || key.k === "Tap") continue;
+    if (key.k === "PickFile" && key.text) {
+      // A file tapped in the directory: open it as a document.
+      if (key.text.endsWith("\\")) {
+        app.logged = app.host.fs.resolve(app.logged, key.text.slice(0, -1));
+        await app.directory.load(app.logged);
+        continue;
+      }
+      app.cmd = "D";
+      const ed = await files.openDocument(app, false, key.text).catch(() => null);
+      if (ed && (await ed.run()) === "exit") return;
+      await app.directory.load(app.logged);
+      continue;
+    }
     // Commands are plain letters (upper or lower case); ^J and F1 are help.
     const L = key.k.length === 1 ? key.k.toUpperCase() : key.k === "^J" || key.k === "F1" ? "J" : key.k;
     app.cmd = key.k.length === 1 ? key.k.toUpperCase() : "";

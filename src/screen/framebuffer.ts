@@ -21,12 +21,19 @@ export const F_FLAG = 1024; // flag column
 export class Framebuffer {
   glyphs: Uint8Array;
   flags: Uint16Array;
+  /**
+   * What a tap on each cell means: the key shown highlighted in a menu item
+   * ("^K", "S", "Esc") for the item's key and label, "file:NAME" for a
+   * directory entry, or null.
+   */
+  hot: (string | null)[];
   dirty = true;
   cursor = { row: 0, col: 0, visible: true };
 
   constructor(public cols: number, public rows: number) {
     this.glyphs = new Uint8Array(cols * rows).fill(32);
     this.flags = new Uint16Array(cols * rows);
+    this.hot = new Array(cols * rows).fill(null);
   }
 
   resize(cols: number, rows: number) {
@@ -34,12 +41,14 @@ export class Framebuffer {
     this.rows = rows;
     this.glyphs = new Uint8Array(cols * rows).fill(32);
     this.flags = new Uint16Array(cols * rows);
+    this.hot = new Array(cols * rows).fill(null);
     this.dirty = true;
   }
 
   clear(flags = 0) {
     this.glyphs.fill(32);
     this.flags.fill(flags);
+    this.hot.fill(null);
     this.dirty = true;
   }
 
@@ -52,7 +61,19 @@ export class Framebuffer {
     const i = row * this.cols + col;
     this.glyphs[i] = glyph;
     this.flags[i] = flags;
+    this.hot[i] = null;
     this.dirty = true;
+  }
+
+  /** Mark cells as a tap target. */
+  setHot(row: number, col: number, len: number, key: string | null) {
+    if (row < 0 || row >= this.rows) return;
+    for (let k = Math.max(0, col); k < Math.min(this.cols, col + len); k++) this.hot[row * this.cols + k] = key;
+  }
+
+  hotAt(row: number, col: number): string | null {
+    if (row < 0 || row >= this.rows || col < 0 || col >= this.cols) return null;
+    return this.hot[row * this.cols + col];
   }
 
   fill(row: number, col: number, len: number, glyph = 32, flags = 0) {
@@ -73,11 +94,13 @@ export class Framebuffer {
    * the `hi` flags. Use "{{" / "}}" for literal braces.
    */
   rich(row: number, col: number, s: string, flags = 0, hi = F_BRIGHT): number {
+    // Parse into cells first so each highlighted key can label its menu item.
+    const cells: { ch: string; on: boolean }[] = [];
     let on = false;
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
       if ((ch === "{" || ch === "}") && s[i + 1] === ch) {
-        this.set(row, col++, glyphIndex(ch), on ? flags | hi : flags);
+        cells.push({ ch, on });
         i++;
         continue;
       }
@@ -89,7 +112,27 @@ export class Framebuffer {
         on = false;
         continue;
       }
-      this.set(row, col++, glyphIndex(ch), on ? flags | hi : flags);
+      cells.push({ ch, on });
+    }
+    const start = col;
+    for (const c of cells) this.set(row, col++, glyphIndex(c.ch), c.on ? flags | hi : flags);
+    // A highlighted run is a key; it and the label after it (up to a wide gap or "|") are its tap target.
+    for (let i = 0; i < cells.length; ) {
+      if (!cells[i].on) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < cells.length && cells[j].on) j++;
+      const key = cells
+        .slice(i, j)
+        .map((c) => c.ch)
+        .join("")
+        .trim();
+      let e = j;
+      while (e < cells.length && !cells[e].on && cells[e].ch !== "|" && !(cells[e].ch === " " && (cells[e + 1]?.ch ?? " ") === " ")) e++;
+      if (key) this.setHot(row, start + i, e - i, key);
+      i = e;
     }
     return col;
   }

@@ -90,6 +90,12 @@ const KEYBOARD: Item[] = [
       app.helpLevel = s.helpLevel;
     },
   },
+  {
+    key: "J",
+    label: "Touch toolbar",
+    value: (s) => ({ auto: "Auto (touch)", on: "ON", off: "OFF" })[s.touchControls],
+    change: (_a, s) => void (s.touchControls = cycle(["auto", "on", "off"] as const, s.touchControls)),
+  },
   { key: "O", label: "Function keys", value: () => "(press O)", change: (app, s) => functionKeys(app, s) },
   {
     key: "P",

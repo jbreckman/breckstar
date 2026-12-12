@@ -207,6 +207,7 @@ export class Directory {
         let name = this.display(e);
         if (name.length > 14) name = name.slice(0, 13) + "~";
         fb.text(y, x + 5, name, idx === this.selected ? F_REVERSE : 0);
+        fb.setHot(y, x, 19, "file:" + (e.isDir ? e.name + "\\" : e.name));
         if (idx === this.selected) fb.setCursor(y, x + 5);
       }
     }
@@ -344,6 +345,14 @@ export async function editField(input: Input, field: Field, opts: PromptOptions,
       return { kind: "ok", value: field.value };
     }
     if (k === "^U") return { kind: "cancel" };
+    if (k === "PickFile" && key.text !== undefined) {
+      // A file tapped in the directory.
+      field.value = key.text;
+      field.cursor = key.text.length;
+      if (opts.recall) rememberAnswer(opts.recall, key.text);
+      return { kind: "ok", value: key.text };
+    }
+    if (k === "Tap") continue;
     if (k === "Esc") {
       if (opts.allowEsc) {
         if (opts.recall && field.value) rememberAnswer(opts.recall, field.value);

@@ -35,7 +35,15 @@ async function loadSpeller(personal: string[]): Promise<Speller> {
 }
 
 function getSpeller(ed: Editor): Promise<Speller> {
-  speller ??= loadSpeller(ed.app.settings.personalDictionary);
+  if (!speller) {
+    const p = loadSpeller(ed.app.settings.personalDictionary);
+    speller = p;
+    // A failed download (e.g. a flaky connection) is retried next time, not remembered.
+    p.catch((e) => {
+      console.error("spelling dictionary:", e);
+      if (speller === p) speller = null;
+    });
+  }
   return speller;
 }
 

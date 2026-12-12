@@ -99,7 +99,11 @@ export class App {
     this.keyMapper.opts = { ctrlKey: this.settings.ctrlKey, clipboardKeys: this.settings.clipboardKeys, os: this.host.os };
     this.layout();
     document.body.style.background = themeById(this.settings.theme).border;
+    this.onDisplaySettings();
   }
+
+  /** Called after display settings change (main uses it for the touch toolbar). */
+  onDisplaySettings: () => void = () => {};
 
   /** Fit the screen to the window (called on resize and settings changes). */
   layout() {
@@ -186,6 +190,7 @@ export class App {
       for (;;) {
         const k = (await this.input.next()).k;
         if (k === "Esc" || k === "^U") return;
+        if (k === "Tap" || k === "PickFile") continue;
         this.beep();
       }
     });
@@ -203,6 +208,13 @@ export class App {
           fb.text(row + i, 0, l, F_BRIGHT);
         });
         fb.setCursor(row + lines.length - 1, Math.min(fb.cols - 1, lines[lines.length - 1].length + 1));
+        // (Y/N) can be tapped.
+        const last = lines[lines.length - 1];
+        const yn = last.lastIndexOf("(Y/N)");
+        if (yn >= 0) {
+          fb.setHot(row + lines.length - 1, yn + 1, 1, "Y");
+          fb.setHot(row + lines.length - 1, yn + 3, 1, "N");
+        }
       },
     };
     return this.withPanel(panel, async () => {
@@ -212,6 +224,7 @@ export class App {
         if (u === "Y" || k === "^Y") return true;
         if (u === "N" || k === "^N") return false;
         if (k === "^U" || k === "Esc") return null;
+        if (k === "Tap" || k === "PickFile") continue;
         this.beep();
       }
     });

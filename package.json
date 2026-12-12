@@ -12,9 +12,13 @@
     "build:electron": "node scripts/build-electron.mjs",
     "electron": "npm run build && npm run build:electron && electron .",
     "electron:dev": "npm run build:electron && concurrently -k \"vite --port 5173 --strictPort\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
-    "dist": "npm run build && npm run build:electron && electron-builder",
+    "dist": "npm run build && npm run build:electron && electron-builder --mac --win --linux",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dist:mac": "npm run build && npm run build:electron && electron-builder --mac",
+    "dist:win": "npm run build && npm run build:electron && electron-builder --win",
+    "dist:linux": "npm run build && npm run build:electron && electron-builder --linux",
+    "icon": "node scripts/make-icon.mjs"
   },
   "build": {
     "appId": "com.wordstar4.clone",
@@ -25,25 +29,142 @@
       "package.json"
     ],
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "mac": {
       "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
       "target": [
-        "dmg",
-        "zip"
-      ]
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "fileAssociations": [
+        {
+          "ext": [
+            "ws",
+            "ws4",
+            "wsd"
+          ],
+          "name": "WordStar Document",
+          "role": "Editor",
+          "rank": "Owner"
+        },
+        {
+          "ext": "fdx",
+          "name": "Final Draft Document",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "rtf",
+          "name": "Rich Text Document",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "docx",
+          "name": "Word Document",
+          "role": "Editor",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "txt",
+          "name": "Plain Text",
+          "role": "Editor",
+          "rank": "Alternate"
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "win": {
+      "icon": "build/icon.png",
       "target": [
-        "nsis",
-        "portable"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "fileAssociations": [
+        {
+          "ext": [
+            "ws",
+            "ws4",
+            "wsd"
+          ],
+          "name": "WordStar Document",
+          "description": "WordStar document",
+          "role": "Editor"
+        }
       ]
     },
     "linux": {
+      "icon": "build/icon.png",
+      "category": "Office",
       "target": [
-        "AppImage"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "maintainer": "WordStar 4",
+      "fileAssociations": [
+        {
+          "ext": [
+            "ws",
+            "ws4",
+            "wsd"
+          ],
+          "name": "WordStar Document",
+          "description": "WordStar document",
+          "role": "Editor"
+        }
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "artifactName": "${productName}-${version}-win-setup.${ext}"
+    },
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "toolsets": {
+      "nsis": "1.2.1",
+      "appimage": "1.0.3"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-win-portable-${arch}.${ext}"
     }
   },
   "dependencies": {

@@ -14,7 +14,8 @@ npm install
 npm run dev            # browser version at http://localhost:5173
 npm run electron:dev   # desktop version, reloading as you edit
 npm run electron       # desktop version from a production build
-npm run dist           # installers in release/ (dmg/zip, nsis/portable, AppImage)
+npm run dist           # installers for every platform in release/
+npm run dist:mac       # or just one platform (also dist:win, dist:linux)
 
 npm test               # unit tests
 npm run typecheck
@@ -91,6 +92,28 @@ In a browser, files live on drive A:, which is stored in that browser.
   drive B:.
 - **Running commands:** `R` (run a DOS command) needs the desktop app.
 
+### Phones and tablets
+
+On a touch screen (or with *Touch toolbar* set to `On` on the settings
+screen) a row of keys appears under the WordStar screen:
+
+| Button | What it does |
+| --- | --- |
+| Ctrl | The next key you type is a control key. Tap Ctrl, then `k`, then `d` for `^KD`. It lights up while it is waiting. |
+| Esc, Tab, Del | Those keys |
+| ← ↑ ↓ → | `^S ^E ^X ^D` |
+| ^K, ^Q | The block & save and quick menus |
+| ⚙ | The settings screen (F12 on a keyboard) |
+| ⌨ | Shows or hides the on-screen keyboard |
+
+- **Tap a highlighted key** on a menu, the function-key bar or a `(Y/N)`
+  question to press it.
+- **Tap a file** in the directory to open it.
+- **Tap the text** to move the cursor there.
+- **Swipe up or down** to scroll (`^Z` / `^W`).
+
+The screen shrinks to stay above the on-screen keyboard.
+
 ### Printing
 
 At the `Name of printer?` question:
@@ -106,6 +129,26 @@ At the `Name of printer?` question:
 `ASCII>name` sends the output to a file. Merge printing (`M`), `.AV` / `.DF`
 / `.RV` / `.IF` and the other merge commands, index (`I`) and table of
 contents (`T`) are supported.
+
+## Installers
+
+`npm run dist` writes these to `release/`:
+
+| System | Files |
+| --- | --- |
+| macOS (Apple silicon and Intel) | `.dmg` and `.zip` |
+| Windows (x64 and ARM) | `…-win-setup.exe` (installer with both), `…-win-portable-x64.exe` (no install), `.zip` |
+| Linux (x64) | `.AppImage` |
+
+The desktop app opens WordStar files (`.ws`, `.ws4`, `.wsd`) when you
+double-click them. On a Mac it is also offered for `.fdx`, `.rtf`, `.docx`
+and `.txt` under *Open With*. Files with no extension can be opened with
+*Open With* or dragged onto the window.
+
+The apps are not signed with a developer certificate. On a Mac,
+right-click the app and choose *Open* the first time, or allow it under
+*System Settings → Privacy & Security*. On Windows, choose *More info → Run
+anyway* in the SmartScreen warning.
 
 ## Differences from the original
 

@@ -9,6 +9,7 @@ import { openingMenu } from "./app/opening";
 import { settingsScreen } from "./app/settings-ui";
 import type { Key } from "./app/keys";
 import { F_BRIGHT } from "./screen/framebuffer";
+import { TouchControls } from "./touch";
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4, 5, 6, 8];
 
@@ -58,13 +59,17 @@ async function main() {
     return false;
   };
 
+  const touch = new TouchControls(app, canvas);
+  app.onDisplaySettings = () => touch.update();
+
   const browser = host.kind === "browser";
   window.addEventListener("keydown", (e) => {
     const { keys, prevent } = app.keyMapper.down(e);
     // In a browser, reading the clipboard needs the paste event (no permission prompt).
     if (browser && keys.length === 1 && keys[0] === "Paste") return;
     if (prevent) e.preventDefault();
-    for (const k of keys) app.pushKey({ k });
+    touch.noteKeydown(keys);
+    for (const k of keys) app.pushKey({ k: touch.filter(k) });
   });
   window.addEventListener("keyup", (e) => {
     for (const k of app.keyMapper.up(e)) app.pushKey({ k });

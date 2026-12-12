@@ -31,6 +31,8 @@ export interface Settings {
   menuDelay: number;
   /** Function key assignments: "F1", "S-F1", "C-F1", "A-F1" ... -> key sequence in WordStar notation. */
   fkeys: Record<string, string>;
+  /** On-screen keyboard toolbar and tapping: "auto" (touch screens), "on" or "off". */
+  touchControls: "auto" | "on" | "off";
   /** Show the function-key labels at the bottom of the screen. */
   showFkeyLabels: boolean;
   /** Labels shown for F1-F10 (bottom row) and Shift-F1..F10 (top row). */
@@ -163,6 +165,7 @@ export function defaultSettings(os: string): Settings {
     beep: true,
     shorthand: structuredClone(DEFAULT_SHORTHAND),
     shorthandSpace: 512,
+    touchControls: "auto",
     personalDictionary: [],
     hyphenHelp: false,
     startDirectory: "",

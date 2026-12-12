@@ -17,6 +17,8 @@ export interface Key {
   text?: string;
   /** Produced by a function key or shorthand expansion, not typed. */
   synthetic?: boolean;
+  /** For "Tap": the screen cell tapped. */
+  at?: { row: number; col: number };
 }
 
 /** Keys that are the same as a control key in WordStar. */
@@ -76,7 +78,8 @@ export class KeyMapper {
   }
 
   down(e: KeyboardEvent): { keys: string[]; prevent: boolean } {
-    if (e.isComposing || e.key === "Dead" || e.key === "Process") return { keys: [], prevent: false };
+    // Phone keyboards often send "Unidentified" (the text arrives as an input event instead).
+    if (e.isComposing || e.key === "Dead" || e.key === "Process" || e.key === "Unidentified") return { keys: [], prevent: false };
     const key = e.key;
     const wsCtrl = this.isWsCtrl(e);
     const mac = this.opts.os === "mac";
