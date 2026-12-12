@@ -11,6 +11,8 @@ import type { App, View } from "./app";
 import { escapeRich } from "./app";
 import { formatKeys, parseKeys } from "./keys";
 import { defaultSettings, type CtrlChoice, type Settings } from "./settings";
+import { fixkeyMenu } from "./fixkey";
+import { showCode } from "./smartkey";
 import { drawBox, rememberAnswer } from "./ui";
 
 interface Item {
@@ -114,6 +116,12 @@ const KEYBOARD: Item[] = [
       const n = await askNumber(app, "Shorthand memory in bytes (512-8192)?", 512, 8192);
       if (n !== null) s.shorthandSpace = Math.round(n);
     },
+  },
+  {
+    key: "Z",
+    label: "SmartKey",
+    value: (s) => (s.smartKey ? `ON  (${showCode(s.smartKeyEscape)} defines)` : "OFF"),
+    change: (app, s) => fixkeyMenu(app, s),
   },
 ];
 
@@ -247,7 +255,7 @@ export async function settingsScreen(app: App): Promise<void> {
         if (a) {
           const d = defaultSettings(app.host.os);
           // Keep the user's own word lists.
-          Object.assign(s, d, { personalDictionary: s.personalDictionary, shorthand: s.shorthand });
+          Object.assign(s, d, { personalDictionary: s.personalDictionary, shorthand: s.shorthand, smartKeyDefs: s.smartKeyDefs });
           app.helpLevel = s.helpLevel;
         }
       } else {

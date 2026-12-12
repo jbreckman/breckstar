@@ -69,10 +69,10 @@ async function main() {
     if (browser && keys.length === 1 && keys[0] === "Paste") return;
     if (prevent) e.preventDefault();
     touch.noteKeydown(keys);
-    for (const k of keys) app.pushKey({ k: touch.filter(k) });
+    for (const k of keys) app.typeKey({ k: touch.filter(k) });
   });
   window.addEventListener("keyup", (e) => {
-    for (const k of app.keyMapper.up(e)) app.pushKey({ k });
+    for (const k of app.keyMapper.up(e)) app.typeKey({ k });
   });
   window.addEventListener("paste", (e) => {
     e.preventDefault();

@@ -7,12 +7,12 @@ export function installDevtools(app: App) {
     app,
     /** Push keys ("^K", "B", "Esc", ...), then wait for the program to settle. */
     async keys(...seq: (string | string[])[]) {
-      for (const s of seq) for (const k of Array.isArray(s) ? s : [s]) app.pushKey({ k });
+      for (const s of seq) for (const k of Array.isArray(s) ? s : [s]) app.typeKey({ k });
       await wait(250);
       return ws.screen();
     },
     async type(t: string) {
-      for (const c of t) app.pushKey({ k: c === "\n" ? "^M" : c });
+      for (const c of t) app.typeKey({ k: c === "\n" ? "^M" : c });
       await wait(250);
       return ws.screen();
     },

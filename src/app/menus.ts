@@ -63,5 +63,6 @@ export const OPENING_MENU = [
   "      {T} table of contents                  {F} turn directory off",
   "      {X} exit WordStar                    {Esc} shorthand",
   "      {J} help                               {R} run a DOS command",
+  "      {S} settings (not in WordStar 4)",
 ];
 

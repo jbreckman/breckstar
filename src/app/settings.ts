@@ -61,6 +61,14 @@ export interface Settings {
   indexEveryWord: boolean;
   /** Default printer name at "Name of printer?". */
   defaultPrinter: string;
+  /** SmartKey keyboard redefinition (see smartkey.ts). */
+  smartKey: boolean;
+  /** SmartKey's escape character (a 7-bit code; ~ by default). */
+  smartKeyEscape: number;
+  /** SmartKey's lead-in character for tagged keys, or -1 for none. */
+  smartKeyLeadIn: number;
+  /** SmartKey definitions: key code (0-255) -> the codes it sends. */
+  smartKeyDefs: Record<string, number[]>;
 }
 
 /** WordStar Professional 4 function keys (keyboard template), WordStar notation. */
@@ -171,6 +179,10 @@ export function defaultSettings(os: string): Settings {
     startDirectory: "",
     indexEveryWord: false,
     defaultPrinter: "SYSTEM",
+    smartKey: true,
+    smartKeyEscape: 0x7e,
+    smartKeyLeadIn: -1,
+    smartKeyDefs: {},
   };
 }
 
@@ -190,6 +202,16 @@ export function mergeSettings(stored: unknown, os: string): Settings {
     }
   }
   if (o.shorthand && typeof o.shorthand === "object") s.shorthand = o.shorthand as Record<string, ShorthandDef>;
+  if (o.smartKeyDefs && typeof o.smartKeyDefs === "object") {
+    const defs: Record<string, number[]> = {};
+    for (const [k, v] of Object.entries(o.smartKeyDefs as Record<string, unknown>)) {
+      const n = Number(k);
+      if (Number.isInteger(n) && n >= 0 && n < 256 && Array.isArray(v) && v.length && v.every((c) => Number.isInteger(c) && c >= 0 && c < 128)) defs[k] = v as number[];
+    }
+    s.smartKeyDefs = defs;
+  }
+  if (!(s.smartKeyEscape >= 0 && s.smartKeyEscape < 128)) s.smartKeyEscape = 0x7e;
+  if (!(s.smartKeyLeadIn >= -1 && s.smartKeyLeadIn < 128) || s.smartKeyLeadIn === s.smartKeyEscape) s.smartKeyLeadIn = -1;
   s.helpLevel = Math.max(0, Math.min(3, Math.round(s.helpLevel)));
   return s;
 }

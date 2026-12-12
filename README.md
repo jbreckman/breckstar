@@ -35,7 +35,7 @@ onscreen format, `^P` print controls, `^Q` quick functions, `^J` help, and
 
 | Key | What it does |
 | --- | --- |
-| F12 | Settings screen (also *Settings…* in the macOS app menu) |
+| F12 | Settings screen (also `S` at the Opening Menu, and *Settings…* in the macOS app menu) |
 | F11 | Full screen |
 | Cmd/Ctrl + `=` and `-` | Bigger / smaller characters |
 | Cmd+C, Cmd+V (Mac); Ctrl+Ins, Shift+Ins | Copy the marked block to the clipboard; paste (can be turned off in settings) |
@@ -45,6 +45,46 @@ The PC keys map the way WordStar 4 mapped them on an IBM PC. The arrows are
 `^E ^X ^S ^D`. PgUp and PgDn are `^R ^C`. Home and End are `^QS ^QD`.
 Ctrl-Home and Ctrl-End are `^QR ^QC`. Ins is `^V`, Del is Del, Backspace is
 `^H`, and Tab is `^I`.
+
+### SmartKey
+
+SmartKey 3.2 (FBN Software, 1982) was a CP/M program that sat between the
+keyboard and WordStar and let you redefine any key as a string of
+keystrokes. It is built in and on by default. Its escape character is `~`:
+SmartKey shipped with ESC, but WordStar needs ESC, as SmartKey's manual
+itself warns.
+
+| Type | What it does |
+| --- | --- |
+| `~` key definition `~` | Defines the key. `~@Sincerely,^M~` makes `@` type "Sincerely," and Enter. |
+| `~` key `~` | Returns the key to normal |
+| `~~` | Switches between ASCII and HEX entry. In HEX, `~\12h~` makes `\` a `^R`. |
+
+- **The echo line:** while you type a definition, it is echoed on the line
+  under the cursor, as SmartKey did. Control keys show as `^M`.
+- **Definitions:** they are not recursive, they share SmartKey's 509 bytes,
+  and they are kept with the settings.
+- **The escape character:** while SmartKey is on, `~` can't be typed. To type
+  one, give another key its code in HEX mode: ``~~ ~`7Eh~ ~~`` makes `` ` ``
+  type `~`. Or change the escape character, or turn SmartKey off.
+
+Settings `Z` opens SmartKey's FIXKEY menu:
+
+- **Definition files:** save, load and list them (`.DEF`, SmartKey's own 1K
+  format).
+- **Current definitions:** list or clear them.
+- **Escape character:** change it.
+- **Terminate SmartKey:** turn it off, or start it again.
+- **Lead-in character:** none by default. From SmartKey's application note
+  02/82, it tags the next key: with `` ` `` as lead-in, `` `a `` is a
+  separate key from `a` that you can define, and ``` `` ``` types a `` ` ``.
+
+**Not carried over from SmartKey:**
+
+- SmartKey sent the program a Return after each definition. In WordStar that
+  would insert a line break, so it isn't sent here.
+- The CP/M installation options (8-bit key codes, terminal function strings,
+  console status and warm boot handling) have no use here.
 
 ### The Ctrl key
 
@@ -153,8 +193,8 @@ anyway* in the SmartScreen warning.
 
 ## Differences from the original
 
-- **Added:** the settings screen, zoom, themes, clipboard keys and the
-  modern file formats.
+- **Added:** the settings screen, zoom, themes, clipboard keys, SmartKey
+  and the modern file formats.
 - **Messages and help:** text the manual doesn't quote was written in
   WordStar's style. This covers some prompts, the help screens, and the
   Opening Menu `?` screen.

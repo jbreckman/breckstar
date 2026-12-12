@@ -143,6 +143,12 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
           await files.runCommand(app);
           await app.directory.load(app.logged);
           break;
+        case "S":
+          // Not in WordStar 4: the settings screen (also F12).
+          app.cmd = "";
+          await app.openSettings();
+          await app.directory.load(app.logged);
+          break;
         case "?":
           await status(app);
           break;

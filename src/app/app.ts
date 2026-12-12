@@ -11,6 +11,7 @@ import type { Host } from "../platform/types";
 import { Input } from "./input";
 import { KeyMapper, type Key } from "./keys";
 import { mergeSettings, type Settings } from "./settings";
+import { SmartKey } from "./smartkey";
 import {
   Directory,
   editField,
@@ -58,6 +59,19 @@ export class App {
   currentZoom = 1;
   /** Settings screen opener (set by main). */
   openSettings: () => Promise<void> = async () => {};
+  /** SmartKey, between the keyboard and WordStar. */
+  smartKey = ((app: App) =>
+    new SmartKey({
+      get settings() {
+        return app.settings;
+      },
+      pushKey: (k) => app.pushKey(k),
+      redraw: () => app.redraw(),
+      beep: () => app.beep(),
+      saveSettings: () => app.saveSettings(),
+      cursorRow: () => app.fb.cursor.row,
+      rows: () => app.fb.rows,
+    }))(this);
   private audio: AudioContext | null = null;
   private lastBeep = 0;
 
@@ -128,13 +142,19 @@ export class App {
     this.fb.clear();
     this.fb.setCursor(0, 0, true);
     this.view?.draw(this.fb);
+    this.smartKey.drawOverlay(this.fb);
     this.renderer.resetBlink();
     this.renderer.schedule();
   }
 
-  /** Feed a key from the keyboard into the queue. */
+  /** Feed a key into WordStar's input queue. */
   pushKey(k: Key) {
     this.input.push(k);
+  }
+
+  /** A key typed on the keyboard: it goes through SmartKey on its way to WordStar. */
+  typeKey(k: Key) {
+    this.smartKey.feed(k);
   }
 
   beep() {

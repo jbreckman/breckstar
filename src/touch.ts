@@ -108,7 +108,7 @@ export class TouchControls {
   }
 
   private emit(k: string, extra: { text?: string; at?: { row: number; col: number } } = {}) {
-    this.app.pushKey({ k: this.filter(k), ...extra });
+    this.app.typeKey({ k: this.filter(k), ...extra });
   }
 
   private setCtrl(on: boolean) {
@@ -186,7 +186,8 @@ export class TouchControls {
       if (this.ctrlArmed) this.wantKeyboard = true;
     } else {
       this.setCtrl(false);
-      this.app.pushKey({ k: key });
+      // Toolbar keys are keyboard keys: they go through SmartKey; "Settings" passes straight on.
+      this.app.typeKey({ k: key });
     }
     if (this.wantKeyboard && this.enabled) this.focusKeyboard();
   }
