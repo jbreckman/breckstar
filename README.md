@@ -140,10 +140,11 @@ contents (`T`) are supported.
 | Windows (x64 and ARM) | `…-win-setup.exe` (installer with both), `…-win-portable-x64.exe` (no install), `.zip` |
 | Linux (x64) | `.AppImage` |
 
-The desktop app opens WordStar files (`.ws`, `.ws4`, `.wsd`) when you
-double-click them. On a Mac it is also offered for `.fdx`, `.rtf`, `.docx`
-and `.txt` under *Open With*. Files with no extension can be opened with
-*Open With* or dragged onto the window.
+On a Mac the app opens WordStar files (`.ws`, `.ws4`, `.wsd`) when you
+double-click them, and is offered for `.fdx`, `.rtf`, `.docx` and `.txt`
+under *Open With*. The Windows installer installs for the current user only,
+so it does not register file types: use *Open with* there. Files with no
+extension can be opened with *Open With* or dragged onto the window.
 
 The apps are not signed with a developer certificate. On a Mac,
 right-click the app and choose *Open* the first time, or allow it under
