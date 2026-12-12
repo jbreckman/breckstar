@@ -9,7 +9,8 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     target: "es2022",
-    chunkSizeWarningLimit: 4000,
+    // The thesaurus (WordNet, ~13 MB) is one chunk, loaded the first time ^QJ is used.
+    chunkSizeWarningLimit: 14000,
   },
   test: {
     include: ["test/**/*.test.ts"],

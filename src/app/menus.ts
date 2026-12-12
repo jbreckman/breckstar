@@ -19,14 +19,14 @@ export const EDIT_MENU = [
 ];
 
 export const BLOCK_MENU = [
-  "    SAVE                     BLOCK                               FILE",
-  "{S} save & resume edit    {B} mark begin              {C} copy    {O} copy   {P} print",
-  "{D} save document         {K} mark end                {V} move    {E} rename {J} delete",
-  "{T} save & name file      {H} turn display on         {Y} delete  {L} change drive/dir",
-  "{X} save & exit WordStar  {N} turn column mode on     {W} write   {R} insert a file",
-  "{Q} abandon changes       {I} turn column replace on  {M} math    {F} run DOS command",
-  "    CURSOR                {Z} sort    {?} word count       WINDOW",
-  "{0-9} set/hide marker     {\"} upper   {'} lower  {.} sentence  {A} copy  {G} move",
+  "     {SAVE}                     {BLOCK}              {FILE}                 {CURSOR}",
+  " {D} save  {T} save as  {B} begin block    {C} copy    {O} copy             {0-9} set",
+  " {S} save & resume    {K} end block      {V} move    {E} rename               marker",
+  " {X} save & exit      {H} turn disp on   {Y} delete  {J} delete",
+  " {Q} abandon changes  {W} write to disk  {M} math    {P} print                {CASE}",
+  "    {WINDOW}          {?} word count     {Z} sort    {L} change drive/dir   {\"} upper",
+  " {A} copy between     {N} turn column mode on      {R} insert a file      {'} lower",
+  " {G} move between     {I} turn column replace on   {F} run a DOS command  {.} sentence",
 ];
 
 export const ONSCREEN_MENU = [
@@ -46,9 +46,9 @@ export const QUICK_MENU = [
   "{E} upper left  {P} previous  {F} find text     {U} align paragraphs {L} check rest",
   "{X} lower right {V} last find {A} find/replace  {M} math    {Q} repeat  {N} check word",
   "{S} left side   {B} beg block {G} char forward    ERASE            {O} enter word",
-  "{D} right side  {K} end block {H} char back     {Y} line to right      SCROLL",
-  "{R} beg doc   {0-9} marker    {I} find page   {Del} line to left     {W} up, repeat",
-  "{C} end doc     {?} char count  (or line)     {T} to character     {Z} down",
+  "{D} right side  {K} end block {H} char back     {Y} line to right  {J} thesaurus",
+  "{R} beg doc   {0-9} marker    {I} find page   {Del} line to left     SCROLL",
+  "{C} end doc     {?} char count  (or line)     {T} to character   {W} up  {Z} down",
 ];
 
 export const PRINT_MENU = [

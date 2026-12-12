@@ -15,6 +15,7 @@ import { escapeRich } from "./app";
 import * as files from "./files";
 import { findCommand, findAgain } from "./find";
 import { spellCheck } from "./spell";
+import { thesaurus } from "./thesaurus";
 import { shorthand } from "./shorthand";
 import { mathMenu } from "./mathmenu";
 import { editHelp } from "./help";
@@ -940,6 +941,8 @@ async function quickCommand(ed: Editor, key: Key) {
       return spellCheck(ed, "word");
     case "O":
       return spellCheck(ed, "enter");
+    case "J":
+      return thesaurus(ed);
     default:
       if (key.k === "Del" || key.k === "^H") {
         // ^Q Del: delete from the beginning of the line to the cursor.

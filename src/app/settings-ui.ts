@@ -20,7 +20,12 @@ interface Item {
   label: string;
   value: (s: Settings) => string;
   change: (app: App, s: Settings) => Promise<void> | void;
+  /** Shown only where this is true (default: everywhere). */
+  only?: (app: App) => boolean;
 }
+
+/** The items this host shows. */
+const shown = (app: App, items: Item[]) => items.filter((i) => !i.only || i.only(app));
 
 const onOff = (b: boolean) => (b ? "ON" : "OFF");
 
@@ -69,6 +74,14 @@ const DISPLAY: Item[] = [
   { key: "G", label: "Cursor blinks", value: (s) => onOff(s.cursorBlink), change: (_a, s) => void (s.cursorBlink = !s.cursorBlink) },
   { key: "H", label: "Fkey labels", value: (s) => onOff(s.showFkeyLabels), change: (_a, s) => void (s.showFkeyLabels = !s.showFkeyLabels) },
   { key: "I", label: "Beep", value: (s) => onOff(s.beep), change: (_a, s) => void (s.beep = !s.beep) },
+  {
+    key: "6",
+    label: "Max: full screen",
+    value: (s) => onOff(s.maximizeFullScreen),
+    change: (_a, s) => void (s.maximizeFullScreen = !s.maximizeFullScreen),
+    // macOS's green button already goes full screen.
+    only: (app) => app.host.kind === "electron" && app.host.os !== "mac",
+  },
 ];
 
 const KEYBOARD: Item[] = [
@@ -155,6 +168,8 @@ const FILES: Item[] = [
   },
   { key: "X", label: "Hyphen help", value: (s) => onOff(s.hyphenHelp), change: (_a, s) => void (s.hyphenHelp = !s.hyphenHelp) },
   { key: "Y", label: "Index every word", value: (s) => onOff(s.indexEveryWord), change: (_a, s) => void (s.indexEveryWord = !s.indexEveryWord) },
+  { key: "4", label: "Right justify", value: (s) => onOff(s.justify), change: (_a, s) => void (s.justify = !s.justify) },
+  { key: "5", label: "Ruler line", value: (s) => onOff(s.ruler), change: (_a, s) => void (s.ruler = !s.ruler) },
 ];
 
 const ALL = [...DISPLAY, ...KEYBOARD, ...FILES];
@@ -191,9 +206,9 @@ class SettingsView implements View {
     const s = this.s;
     return [
       "  {DISPLAY}                                {KEYBOARD AND EDITING}",
-      ...pairRows(DISPLAY, KEYBOARD, s),
+      ...pairRows(shown(this.app, DISPLAY), KEYBOARD, s),
       "",
-      "  {FILES, PRINTING AND INDEXING}",
+      "  {FILES, PRINTING AND NEW DOCUMENTS}",
       ...pairRows(FILES.slice(0, 5), FILES.slice(5), s),
       "",
       ...(this.app.host.kind === "browser"
@@ -259,7 +274,7 @@ export async function settingsScreen(app: App): Promise<void> {
           app.helpLevel = s.helpLevel;
         }
       } else {
-        const item = ALL.find((i) => i.key === (k.length === 1 ? k.toUpperCase() : ""));
+        const item = shown(app, ALL).find((i) => i.key === (k.length === 1 ? k.toUpperCase() : ""));
         if (!item) {
           app.beep();
           continue;

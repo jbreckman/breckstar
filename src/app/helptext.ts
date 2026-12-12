@@ -20,7 +20,7 @@ const RAW: Record<string, string> = {
 Moves the cursor left one word, to the first character of the previous
 word. At the beginning of a line, goes to the last word of the line above.`,
 
-  "^B": `{^B}  ALIGN PARAGRAPH   (or F7)
+  "^B": `{^B}  ALIGN PARAGRAPH
 
 Aligns the paragraph from the line the cursor is on to the next hard
 return, between the current margins (including a temporary indent set with
@@ -181,7 +181,7 @@ At the beginning of the file, moves the cursor to the first line.`,
 Moves the cursor left one character. At the beginning of a line, goes to the
 end of the line above.`,
 
-  "^T": `{^T}  ERASE WORD   (or F6)
+  "^T": `{^T}  ERASE WORD
 
 Erases from the cursor to the end of the word, together with the spaces
 after it. A word ends at a space or at one of these punctuation marks:
@@ -231,7 +231,7 @@ the bottom line. Use {^QW} to keep scrolling.`,
 Moves the cursor down one line. The cursor stays in the same column, or goes
 to the end of the line if the line below is shorter.`,
 
-  "^Y": `{^Y}  ERASE LINE   (or F5)
+  "^Y": `{^Y}  ERASE LINE
 
 Erases the whole line the cursor is on, including its hard or soft return.
 The lines below move up. Also erases dot-command lines.
@@ -298,7 +298,7 @@ An empty description and definition erases a shorthand. Press Enter at
 Shorthand also works at the Opening Menu.`,
 
   // ------------------------------------------------------------ ^K
-  "^KB": `{^KB}  MARK BLOCK BEGINNING   (or Shift-F9)
+  "^KB": `{^KB}  MARK BLOCK BEGINNING   (or F7)
 
 Marks the beginning of a block at the cursor with {<B>}. When the end is also
 marked ({^KK}) after it, the text between is highlighted, the markers are
@@ -308,7 +308,7 @@ Press {^KB} somewhere else to move the marker, or press it again at the
 marker to remove it. In column mode ({^KN}), {^KB} marks the upper left
 corner of the column. Block markers are not saved with the file.`,
 
-  "^KK": `{^KK}  MARK BLOCK END   (or Shift-F10)
+  "^KK": `{^KK}  MARK BLOCK END   (or F8)
 
 Marks the end of a block at the cursor with {<K>}. The block runs from the
 {<B>} marker up to (not including) the character at {<K>}. To include the
@@ -440,7 +440,7 @@ Saves the document under a new name and returns to the Opening Menu. The
 file you opened is not changed. Use it to name a Speed Write document, or
 to keep the old version of a file under its own name.`,
 
-  "^KS": `{^KS}  SAVE AND RESUME EDITING   (or F9)
+  "^KS": `{^KS}  SAVE AND RESUME EDITING   (or F6)
 
 Saves the document and continues editing at the same place. Save often:
 your work is only on disk after you save it.
@@ -449,7 +449,7 @@ When a file is saved over an older version, the older version is kept as
 a backup file with the extension .BAK (unless backups are turned off in
 the settings).`,
 
-  "^KD": `{^KD}  SAVE DOCUMENT AND RETURN   (or F10)
+  "^KD": `{^KD}  SAVE DOCUMENT AND RETURN
 
 Saves the document and returns to the Opening Menu. The previous version on
 disk is kept as a .BAK file (unless backups are turned off in the
@@ -642,7 +642,8 @@ from that line on.`,
   "^OT": `{^OT}  RULER DISPLAY ON/OFF
 
 Turns the display of the ruler line on or off. The margins and tabs still
-work when the ruler is not shown.`,
+work when the ruler is not shown. Whether documents open with the ruler
+shown is a setting ({F12}, then {5}); it starts off.`,
 
   "^OS": `{^OS}  MARGINS & TABS: LINE SPACING
 
@@ -669,7 +670,9 @@ beeps) until you press Enter.`,
 Turns right justification on or off. With justification on, WordStar puts
 soft spaces between words so that every wrapped line ends at the right
 margin; with it off, the right edge is ragged. Text already typed changes
-when you align it. To store the setting in the document, use {.OJ}.`,
+when you align it. To store the setting in the document, use {.OJ}.
+Whether documents start justified is a setting ({F12}, then {4}); it starts
+off.`,
 
   "^OE": `{^OE}  SOFT HYPHEN
 
@@ -861,11 +864,11 @@ Moves the cursor to column 1 of the current line.`,
 
 Moves the cursor to the end of the current line.`,
 
-  "^QR": `{^QR}  BEGINNING OF FILE   (or Ctrl-Home)
+  "^QR": `{^QR}  BEGINNING OF FILE   (or Ctrl-Home, F9)
 
 Moves the cursor to the beginning of the file.`,
 
-  "^QC": `{^QC}  END OF FILE   (or Ctrl-End)
+  "^QC": `{^QC}  END OF FILE   (or Ctrl-End, F10)
 
 Moves the cursor to the end of the file.`,
 
@@ -1001,6 +1004,25 @@ Scrolls the text up a line at a time, continuously, so you move toward the
 end of the file. Type a digit to change the speed: {0} is fastest and {9}
 slowest (the default is 3). Press any other key to stop.`,
 
+  "^QJ": `{^QJ}  THESAURUS
+
+Shows synonyms for the word at the cursor, grouped by meaning and part of
+speech, most common first. A word that isn't listed is looked up by its
+root ("running" by "run"); failing that, the nearest words alphabetically
+are shown: press {Enter} on one to look it up.
+
+  {Enter}   replace the word in the text with the synonym at the cursor
+  {L}       show the synonyms of the synonym at the cursor (cross ref)
+  {P}       back to the previous word
+  {I}       type a word to look up
+  {K}       definitions of the word at the cursor ({N} next, {P} previous,
+          {^U} back to the synonyms)
+  {^U}      return to the text
+
+The cursor keys move between synonyms; {^R} and {^C} show more. A synonym
+takes the capitals of the word it replaces, and the paragraph is realigned
+if auto-align is on. The thesaurus is WordNet 3.1 (Princeton University).`,
+
   "^QL": `{^QL}  CHECK SPELLING OF REST   (or Shift-F3)
 
 Checks the spelling of the words from the cursor to the end of the file
@@ -1037,16 +1059,18 @@ lines of the screen show F1-F10 (bottom) and Shift-F1-F10 (top).
   F2    {^U} unerase      {^OC} center        {^L} find again      {─}
   F3    {^PS} underline   {^QL} check rest    {^QA} find/replace   {┌}
   F4    {^PB} bold        {^QN} check word    {^QI} go to page     {┐}
-  F5    {^Y} erase line   {^KY} erase block   {^QY} erase right    {└}
-  F6    {^T} erase word   {^KH} hide block    {^Q Del} erase left  {┘}
-  F7    {^B} align        {^KV} move block    {^QU} align rest     {┬}
-  F8    ruler           {^KC} copy block    {^OO} ruler to text  {┴}
-  F9    {^KS} save        {^KB} begin block   {^QS} left side      {├}
-  F10   {^KD} done        {^KK} end block     {^QD} right side     {┤}
+  F5    underline line  {^KY} erase block   {^QY} erase right    {└}
+  F6    {^KS} save        {^KH} hide block    {^Q Del} erase left  {┘}
+  F7    {^KB} begin block {^KV} move block    {^QU} align rest     {┬}
+  F8    {^KK} end block   {^KC} copy block    {^OO} ruler to text  {┴}
+  F9    {^QR} top of file no page break     {^QS} left side      {├}
+  F10   {^QC} end of file page break        {^QD} right side     {┤}
 
-F8 alone restores the default ruler (margins 1 and 65, tabs every 5).
-The Alt keys type line-drawing characters. All of these can be changed,
-and the labels turned off, on the settings screen.
+F5 puts {^PS} at both ends of the line. Shift-F9 puts {.cp 3} above the
+cursor's line (keep the next 3 lines on one page); Shift-F10 puts {.pa}
+there (start a new page). The Alt keys type line-drawing characters.
+All of these can be changed, and the labels turned off, on the settings
+screen.
 \f
 OTHER KEYS
 
@@ -1058,7 +1082,8 @@ OTHER KEYS
   Enter            {^M}                Ctrl-PrtSc       save, then print
 
   Alt + numeric keypad digits   type the character with that code (0-255)
-  F11              full screen on/off
+  F11              full screen on/off (maximizing the window in the
+                   Windows app also goes full screen; {F12} {6} sets it)
   F12              settings screen: display, keyboard, help level,
                    function keys, shorthand and more
   Cmd/Ctrl and =   larger characters       Cmd/Ctrl and -   smaller

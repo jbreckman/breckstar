@@ -41,6 +41,10 @@ onscreen format, `^P` print controls, `^Q` quick functions, `^J` help, and
 The help level starts at 2 (no Edit Menu, menus after a pause); `^JJ`
 changes it.
 
+New documents start ragged right and without the ruler line. WordStar
+started with both on. `^OJ` and `^OT` turn them on for a document, and the
+settings (`4` and `5`) change where new documents start.
+
 Release 5 features include:
 
 - **Auto-align:** paragraphs realign as you type (`^OA` turns it off).
@@ -65,7 +69,7 @@ Release 5 features include:
 | Key | What it does |
 | --- | --- |
 | F12 | Settings screen (also `W` at the Opening Menu, and *Settings…* in the macOS app menu) |
-| F11 | Full screen |
+| F11 | Full screen (in the Windows and Linux app, maximizing the window also goes full screen, over the taskbar; settings `6` turns that off) |
 | Cmd/Ctrl + `=` and `-` | Bigger / smaller characters |
 | Cmd+C, Cmd+V (Mac); Ctrl+Ins, Shift+Ins | Copy the marked block to the clipboard; paste (can be turned off in settings) |
 | Alt + numpad digits | Type any IBM PC character by its code, as on a PC |
@@ -286,6 +290,9 @@ before opening them the first time:
 - **Spelling dictionary:** from the `en_US` Hunspell dictionary from
   wordlist.sourceforge.net (`src/assets/dict/LICENSE-dictionary-en.txt`),
   checked with nspell.
+- **Thesaurus:** WordNet 3.1, Copyright 2006 by Princeton University
+  (`src/assets/LICENSE-wordnet.txt`). It is built from the `wordnet-db`
+  package when the app is built.
 - **Trademarks:** WordStar is a trademark of its owner. This project is not
   affiliated with or endorsed by them, and contains no MicroPro code or text
   beyond the command names and screen layouts needed for compatibility.

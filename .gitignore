@@ -2,6 +2,8 @@ node_modules/
 dist/
 dist-electron/
 release/
+# Built from the wordnet-db package by scripts/make-thesaurus.mjs.
+src/generated/
 *.log
 .DS_Store
 # Copyrighted manuals (MicroPro, Houghton Mifflin): kept locally, not committed.

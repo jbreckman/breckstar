@@ -7,18 +7,20 @@
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "npm run thesaurus && vite",
+    "build": "npm run thesaurus && tsc --noEmit && vite build",
     "build:electron": "node scripts/build-electron.mjs",
     "electron": "npm run build && npm run build:electron && electron .",
-    "electron:dev": "npm run build:electron && concurrently -k \"vite --port 5173 --strictPort\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "electron:dev": "npm run thesaurus && npm run build:electron && concurrently -k \"vite --port 5173 --strictPort\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
     "dist": "npm run build && npm run build:electron && electron-builder --mac --win --linux",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "dist:mac": "npm run build && npm run build:electron && electron-builder --mac",
     "dist:win": "npm run build && npm run build:electron && electron-builder --win",
     "dist:linux": "npm run build && npm run build:electron && electron-builder --linux",
-    "icon": "node scripts/make-icon.mjs"
+    "icon": "node scripts/make-icon.mjs",
+    "thesaurus": "node scripts/make-thesaurus.mjs",
+    "pretest": "npm run thesaurus"
   },
   "build": {
     "appId": "com.breckstar.app",
@@ -182,6 +184,7 @@
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
     "vitest": "^5.1.2",
-    "wait-on": "^9.5.1"
+    "wait-on": "^9.5.1",
+    "wordnet-db": "^3.1.14"
   }
 }

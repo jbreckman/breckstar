@@ -23,6 +23,25 @@ async function edit(name: string, text?: string, settings: Record<string, unknow
 }
 
 describe("WordStar 5 screens", () => {
+  it("shows the BLOCK & SAVE MENU as on a working WordStar 5", async () => {
+    ws = await run({ menuDelay: 0 });
+    await ws.keys("D");
+    await ws.type("SCENE\n");
+    await ws.keys("Y^K");
+    const inside = ws.screen().slice(2, 10).map((r) => r.slice(1, 79).trimEnd());
+    expect(ws.row(1)).toContain(" B L O C K   &   S A V E   M E N U ");
+    expect(inside).toEqual([
+      "     SAVE                     BLOCK              FILE                 CURSOR",
+      " D save  T save as  B begin block    C copy    O copy             0-9 set",
+      " S save & resume    K end block      V move    E rename               marker",
+      " X save & exit      H turn disp on   Y delete  J delete",
+      " Q abandon changes  W write to disk  M math    P print                CASE",
+      '    WINDOW          ? word count     Z sort    L change drive/dir   " upper',
+      " A copy between     N turn column mode on      R insert a file      ' lower",
+      " G move between     I turn column replace on   F run a DOS command  . sentence",
+    ]);
+  });
+
   it("shows the classic Opening Menu of Release 5", async () => {
     ws = await run();
     const s = ws.screen().join("\n");
@@ -124,7 +143,7 @@ describe("help level", () => {
     const w = await edit("MEMO");
     expect(w.app.helpLevel).toBe(2);
     expect(w.screen().join("\n")).not.toContain("E D I T");
-    expect(w.screen().join("\n")).not.toContain("DelLine");
+    expect(w.screen().join("\n")).not.toContain("UndLine");
   });
 
   it("J J shows the Release 5 HELP LEVEL box and changes the level", async () => {

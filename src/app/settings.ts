@@ -21,6 +21,11 @@ export interface Settings {
   fillWindow: boolean;
   classicRows: number;
   crtAspect: boolean;
+  /**
+   * Desktop app on Windows/Linux: maximizing the window makes it full screen
+   * (no title bar, over the taskbar). Read by the Electron main process too.
+   */
+  maximizeFullScreen: boolean;
   cursorBlink: boolean;
   /** Which physical modifier key(s) act as WordStar's Ctrl key. */
   ctrlKey: CtrlChoice;
@@ -56,6 +61,13 @@ export interface Settings {
   personalDictionary: string[];
   /** Default hyphen help, justification, etc. for new editing sessions. */
   hyphenHelp: boolean;
+  /**
+   * Right justification where a document starts (WSCHANGE's setting). WordStar
+   * shipped with it on; BreckStar starts ragged right. ^OJ and .OJ still change it.
+   */
+  justify: boolean;
+  /** Show the ruler line above the text when a document opens (^OT changes it). */
+  ruler: boolean;
   /** Logged directory to start in ("" = host default). */
   startDirectory: string;
   /** Index: "index every word" default. */
@@ -72,18 +84,22 @@ export interface Settings {
   smartKeyDefs: SmartDefs;
 }
 
-/** WordStar Professional 4 function keys (keyboard template), WordStar notation. */
+/**
+ * The function keys, in WordStar notation: the set on a working WordStar's
+ * screen (its labels are below). Ctrl and Alt are WordStar's keyboard template.
+ */
 export const DEFAULT_FKEYS: Record<string, string> = {
   F1: "^J",
   F2: "^U",
   F3: "^PS",
   F4: "^PB",
-  F5: "^Y",
-  F6: "^T",
-  F7: "^B",
-  F8: "{Ruler}",
-  F9: "^KS",
-  F10: "^KD",
+  // Underline the whole line: ^PS at each end.
+  F5: "^QS^PS^QD^PS",
+  F6: "^KS",
+  F7: "^KB",
+  F8: "^KK",
+  F9: "^QR",
+  F10: "^QC",
   "S-F1": "^OD",
   "S-F2": "^OC",
   "S-F3": "^QL",
@@ -92,8 +108,9 @@ export const DEFAULT_FKEYS: Record<string, string> = {
   "S-F6": "^KH",
   "S-F7": "^KV",
   "S-F8": "^KC",
-  "S-F9": "^KB",
-  "S-F10": "^KK",
+  // Keep the next lines on one page (.CP), or start a new page (.PA), on a line of its own above the cursor.
+  "S-F9": "^QS^N.cp 3",
+  "S-F10": "^QS^N.pa",
   "C-F1": "^QF",
   "C-F2": "^L",
   "C-F3": "^QA",
@@ -122,12 +139,12 @@ export const DEFAULT_FKEY_LABELS: Record<string, string> = {
   F2: "Undo",
   F3: "Undrlin",
   F4: "Bold",
-  F5: "DelLine",
-  F6: "DelWord",
-  F7: "Align",
-  F8: "Ruler",
-  F9: "Save &",
-  F10: "Done",
+  F5: "UndLine",
+  F6: "Save",
+  F7: "Beg Blk",
+  F8: "End Blk",
+  F9: "Top Fil",
+  F10: "Bot Fil",
   "S-F1": "Display",
   "S-F2": "Center",
   "S-F3": "ChkRest",
@@ -136,8 +153,20 @@ export const DEFAULT_FKEY_LABELS: Record<string, string> = {
   "S-F6": "HideBlk",
   "S-F7": "MoveBlk",
   "S-F8": "CopyBlk",
-  "S-F9": "Beg Blk",
-  "S-F10": "End Blk",
+  "S-F9": "NoBreak",
+  "S-F10": "Break",
+};
+
+/** Function keys whose definition and label changed: [old definition, old label]. */
+const OLD_FKEYS: Record<string, [string, string]> = {
+  F5: ["^Y", "DelLine"],
+  F6: ["^T", "DelWord"],
+  F7: ["^B", "Align"],
+  F8: ["{Ruler}", "Ruler"],
+  F9: ["^KS", "Save &"],
+  F10: ["^KD", "Done"],
+  "S-F9": ["^KB", "Beg Blk"],
+  "S-F10": ["^KK", "End Blk"],
 };
 
 /** The shorthand definitions WordStar ships with (Shorthand Menu, p.239). */
@@ -158,6 +187,7 @@ export function defaultSettings(os: string): Settings {
     fillWindow: true,
     classicRows: 25,
     crtAspect: false,
+    maximizeFullScreen: true,
     cursorBlink: true,
     ctrlKey: "ctrl",
     clipboardKeys: true,
@@ -177,6 +207,8 @@ export function defaultSettings(os: string): Settings {
     touchControls: "auto",
     personalDictionary: [],
     hyphenHelp: false,
+    justify: false,
+    ruler: false,
     startDirectory: "",
     indexEveryWord: false,
     defaultPrinter: "SYSTEM",
@@ -216,6 +248,11 @@ export function mergeSettings(stored: unknown, os: string): Settings {
     }
     const lead = typeof o.smartKeyLeadIn === "number" && o.smartKeyLeadIn >= 0 ? String.fromCharCode(o.smartKeyLeadIn) : "~";
     s.smartKeyDefs = { ...defsFromCodes(codes, lead), ...defs };
+  }
+  // Function keys still as an earlier version shipped them take the new set; changed ones stay.
+  for (const [k, [def, label]] of Object.entries(OLD_FKEYS)) {
+    if (s.fkeys[k] === def) s.fkeys[k] = DEFAULT_FKEYS[k];
+    if (s.fkeyLabels[k] === label) s.fkeyLabels[k] = DEFAULT_FKEY_LABELS[k];
   }
   // SmartKey 3.2's defaults (escape ~, no lead-in) become SmartKey II Plus's (SMART `, SS ~).
   if (o.smartKeyEscape === 0x7e && o.smartKeyLeadIn === -1) {

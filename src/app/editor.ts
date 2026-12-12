@@ -182,7 +182,8 @@ export class Editor implements View {
   ) {
     this.doc = Doc.fromLines(lines);
     this.doc.modified = false;
-    this.fmt = new FormatTracker(this.doc, defaultFormat());
+    // Justification starts as the settings say (WordStar's own default was on).
+    this.fmt = new FormatTracker(this.doc, { ...defaultFormat(), justify: app.settings.justify });
     // A Final Draft script is typed ragged right, with no dot commands: justification off, as ^OJ would.
     if (kind === "fdx" && !nondoc) this.fmt.setOverride("justify", { justify: false }, 0);
     this.attrs = new AttrTracker(this.doc);
@@ -193,6 +194,7 @@ export class Editor implements View {
       this.markers.push(a);
     }
     this.hyphenHelp = app.settings.hyphenHelp;
+    this.ruler = app.settings.ruler;
     for (const [ch, bytes] of blobs) {
       const e = decodeEmbedded(bytes);
       if (e) this.notes.set(ch, e);
@@ -1308,7 +1310,7 @@ export class Editor implements View {
 
   blockMenuRows(): string[] {
     const flip = (a: string, b: string, cond: boolean) => (r: string) => (cond ? r.replace(a, b) : r);
-    return BLOCK_MENU.map(flip("turn display on ", "turn display off", this.blockShown()))
+    return BLOCK_MENU.map(flip("turn disp on ", "turn disp off", this.blockShown()))
       .map(flip("turn column mode on ", "turn column mode off", this.columnMode))
       .map(flip("turn column replace on ", "turn column replace off", this.columnReplace));
   }

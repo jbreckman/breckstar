@@ -29,6 +29,12 @@ let closeHandlerReady = false;
 let openFileReady = false;
 const pendingOpenFiles: string[] = [];
 let launchFileConsumed = false;
+/** The maximizeFullScreen setting, as last loaded or saved by the renderer. */
+let maximizeFullScreen = true;
+/** The window is full screen because it was maximized: leaving restores its old size. */
+let fullScreenFromMaximize = false;
+/** Leaving full screen re-maximizes the window on Windows; that is not the user maximizing it. */
+let ignoreMaximizeUntil = 0;
 
 // ---------------------------------------------------------------------------
 // Single instance & file arguments
@@ -174,6 +180,24 @@ function createWindow(): void {
     if (closeConfirmed || !closeHandlerReady || win.webContents.isCrashed()) return;
     e.preventDefault();
     win.webContents.send(IPC.closeRequested);
+  });
+
+  // Windows/Linux: maximizing goes full screen (no title bar, over the taskbar), when the setting is on.
+  win.on("maximize", () => {
+    if (isMac || !maximizeFullScreen || win.isFullScreen() || Date.now() < ignoreMaximizeUntil) return;
+    fullScreenFromMaximize = true;
+    setImmediate(() => {
+      if (!win.isDestroyed()) win.setFullScreen(true);
+    });
+  });
+  win.on("leave-full-screen", () => {
+    ignoreMaximizeUntil = Date.now() + 1000;
+    if (!fullScreenFromMaximize) return;
+    fullScreenFromMaximize = false;
+    // Back to the window as it was before it was maximized.
+    setImmediate(() => {
+      if (!win.isDestroyed() && win.isMaximized()) win.unmaximize();
+    });
   });
 
   win.on("closed", () => {
@@ -480,16 +504,25 @@ async function settingsPath(): Promise<string> {
   return file;
 }
 
+/** Note the settings the main process acts on itself. */
+function noteSettings(settings: unknown): void {
+  const v = settings && typeof settings === "object" ? (settings as Record<string, unknown>).maximizeFullScreen : undefined;
+  maximizeFullScreen = v !== false;
+}
+
 async function loadSettings(): Promise<unknown> {
   try {
     const text = await fsp.readFile(await settingsPath(), "utf8");
-    return JSON.parse(text) as unknown;
+    const settings = JSON.parse(text) as unknown;
+    noteSettings(settings);
+    return settings;
   } catch {
     return null;
   }
 }
 
 async function saveSettings(settings: unknown): Promise<void> {
+  noteSettings(settings);
   await writeAtomic(await settingsPath(), JSON.stringify(settings ?? null, null, 2));
 }
 

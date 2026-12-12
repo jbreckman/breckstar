@@ -40,7 +40,8 @@ export interface Running {
 export async function run(settings: Record<string, unknown> = {}): Promise<Running> {
   const disk = new VirtualDisk(new MemoryStore<DiskRecord>(), "A");
   const fs = new BrowserFileSystem(disk, { freeSpace: async () => 1e9 });
-  let saved: unknown = { beep: false, ...settings };
+  // WordStar's own defaults (justification and the ruler on), unless a test says otherwise.
+  let saved: unknown = { beep: false, justify: true, ruler: true, ...settings };
   const host: Host = {
     kind: "browser",
     os: "mac",
