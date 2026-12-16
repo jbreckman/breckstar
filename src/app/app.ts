@@ -4,7 +4,7 @@
  * (messages, yes/no questions, prompts) used by every command.
  */
 import { Framebuffer, F_BRIGHT, F_REVERSE } from "../screen/framebuffer";
-import { Renderer } from "../screen/renderer";
+import { MIN_ROWS, Renderer } from "../screen/renderer";
 import { fontById } from "../screen/fonts";
 import { themeById } from "../screen/themes";
 import type { Host } from "../platform/types";
@@ -31,6 +31,8 @@ import {
 /** Something that draws the whole screen (the Opening Menu or the editor). */
 export interface View {
   draw(fb: Framebuffer): void;
+  /** Fewest screen rows this view needs (the screen shrinks to fit them); 25 if not given. */
+  minRows?(cols: number): number;
 }
 
 export class App {
@@ -112,6 +114,7 @@ export class App {
     this.renderer.setFont(fontById(this.settings.font));
     this.renderer.setTheme(themeById(this.settings.theme));
     this.renderer.cursorBlink = this.settings.cursorBlink;
+    this.renderer.cursorShape = this.settings.cursorShape === "underline" ? "underline" : "block";
     this.keyMapper.opts = { ctrlKey: this.settings.ctrlKey, clipboardKeys: this.settings.clipboardKeys, os: this.host.os };
     this.layout();
     document.body.style.background = themeById(this.settings.theme).border;
@@ -121,14 +124,34 @@ export class App {
   /** Called after display settings change (main uses it for the touch toolbar). */
   onDisplaySettings: () => void = () => {};
 
+  /** The minimum rows the last layout was made for. */
+  private layoutRows = 0;
+  private inLayout = false;
+
+  /**
+   * Rows what is on the screen needs: the view's own minimum (plain editing
+   * needs few), or enough for an open menu, prompt or dialog. The screen keeps
+   * its size (and so stays readable) when the window is short, and shrinks
+   * only while something taller is open.
+   */
+  neededRows(): number {
+    const cols = this.fb.cols;
+    const view = this.view?.minRows ? this.view.minRows(cols) : MIN_ROWS;
+    const p = this.panel;
+    const panel = p ? 2 + (p.minHeight ? p.minHeight(cols) : p.height(cols)) : 0;
+    return Math.max(view, panel);
+  }
+
   /** Fit the screen to the window (called on resize and settings changes). */
   layout() {
     const host = this.canvas.parentElement!;
+    this.layoutRows = this.neededRows();
     const opts = {
       zoom: this.settings.zoom,
       fill: this.settings.fillWindow,
       classicRows: this.settings.classicRows,
       crtAspect: this.settings.crtAspect,
+      minRows: this.layoutRows,
     };
     let r = this.renderer.layout(host.clientWidth, host.clientHeight, opts);
     if (r.cols !== this.fb.cols || r.rows !== this.fb.rows) {
@@ -137,10 +160,20 @@ export class App {
       r = this.renderer.layout(host.clientWidth, host.clientHeight, opts);
     }
     this.currentZoom = r.zoom;
-    this.redraw();
+    this.inLayout = true;
+    try {
+      this.redraw();
+    } finally {
+      this.inLayout = false;
+    }
   }
 
   redraw() {
+    // A menu opened or closed: fit the screen to what is showing now.
+    if (!this.inLayout && this.settings?.fillWindow && this.canvas.parentElement && this.neededRows() !== this.layoutRows) {
+      this.layout();
+      return;
+    }
     this.fb.clear();
     this.fb.setCursor(0, 0, true);
     this.view?.draw(this.fb);
@@ -261,8 +294,8 @@ export class App {
    * Ask for a line of text. `before` lines explain the question (help level
    * 2-3); file prompts show the directory under the help lines.
    */
-  async prompt(question: string, opts: PromptOptions & { before?: string[]; file?: boolean; above?: Panel } = {}): Promise<PromptResult> {
-    const field = new Field(opts.initial ?? "");
+  async prompt(question: string, opts: PromptOptions & { before?: string[]; file?: boolean; above?: Panel; after?: Panel; field?: Field } = {}): Promise<PromptResult> {
+    const field = opts.field ?? new Field(opts.initial ?? "");
     const showHelp = this.helpLevel >= 2;
     const help = showHelp ? (opts.file && this.directoryOn ? FILE_PROMPT_HELP : PROMPT_HELP) : [];
     const before = showHelp ? (opts.before ?? []) : [];
@@ -271,20 +304,31 @@ export class App {
     let panel: Panel = pp;
     if (dir) {
       const app = this;
+      const initial = field.value;
+      // Typeahead: once something is typed, the directory shows only what matches it.
+      const filter = () => (field.value !== initial ? field.value : "");
       const dirPanel: Panel = {
+        // As many rows as there are files for, down to the bottom of the screen.
         height(cols: number) {
-          const avail = app.fb.rows - 1 - pp.height() - 1 - 6;
-          return 1 + dir.wantedRows(cols, Math.max(3, Math.min(avail, 14)));
+          dir.filter = filter();
+          const avail = app.fb.rows - 1 - (opts.above?.height(cols) ?? 0) - pp.height() - 1 - (opts.after?.height(cols) ?? 0);
+          return 1 + dir.wantedRows(cols, Math.max(4, avail));
         },
+        minHeight: () => 1 + 1 + 3,
         draw(fb: Framebuffer, row: number) {
           fb.fill(row, 0, fb.cols, 32, 0);
+          dir.filter = filter();
           dir.draw(fb, row + 1, this.height(fb.cols) - 1);
         },
       };
-      panel = new StackPanel([pp, dirPanel]);
-    }
+      panel = new StackPanel([pp, ...(opts.after ? [opts.after] : []), dirPanel]);
+    } else if (opts.after) panel = new StackPanel([pp, opts.after]);
     if (opts.above) panel = new StackPanel([opts.above, panel]);
-    return this.withPanel(panel, () => editField(this.input, field, { ...opts, directory: dir }, this));
+    try {
+      return await this.withPanel(panel, () => editField(this.input, field, { ...opts, directory: dir }, this));
+    } finally {
+      if (dir) dir.filter = "";
+    }
   }
 
   /** Resolve a name typed at a prompt against the logged directory. */

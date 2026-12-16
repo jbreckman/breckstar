@@ -7,13 +7,14 @@ import { reloadFdx } from "../formats/fdx-source";
 import { Line, SEP_HARD, SEP_SOFT, SOFT_SPACE, splitFlat } from "../core/doc";
 import { asciiFold } from "../core/rich";
 import { isRepresentable } from "../core/cp437";
-import { kindForName, loadDocument, loadNondocument, saveDocument, saveNondocument } from "../formats/io";
+import { kindForName, loadDocument, loadNondocument, saveDocument, saveNondocument, type FileKind } from "../formats/io";
 import { errorCode } from "../platform/errors";
 import { escapeRich, wrapText, type App } from "./app";
 import { Editor } from "./editor";
 import { printDialog } from "./printing";
 import { commitNote } from "./notes";
-import { rememberAnswer, TextPanel } from "./ui";
+import { Field, rememberAnswer, TextPanel, type Panel } from "./ui";
+import { F_BRIGHT, F_REVERSE, type Framebuffer } from "../screen/framebuffer";
 
 const OPEN_HELP = [
   "Type the name of the document to create or change.",
@@ -126,15 +127,116 @@ export function speedWrite(app: App): Editor {
   return new Editor(app, "", [{ text: "", end: "eof" }], false, "wordstar", null, new Map(), false);
 }
 
+/** The kinds of file a document can be saved as, in the order Tab steps through them. */
+export const SAVE_TYPES: { kind: FileKind; name: string; ext: string }[] = [
+  { kind: "wordstar", name: "WordStar", ext: "WS" },
+  { kind: "text", name: "Text", ext: "TXT" },
+  { kind: "docx", name: "Word", ext: "DOCX" },
+  { kind: "rtf", name: "RTF", ext: "RTF" },
+  { kind: "html", name: "HTML", ext: "HTML" },
+  { kind: "fdx", name: "Final Draft", ext: "FDX" },
+];
+
+/** The extension of a typed name ("" if none). */
+function extOf(name: string): string {
+  const base = name.replace(/^.*[\\/:]/, "");
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot + 1) : "";
+}
+
+/**
+ * The name with the extension for `kind`: a known extension (or a WordStar
+ * one, such as .DOC) is replaced, a name without one gets one, and the case
+ * follows the name's. Choosing WordStar leaves a name with no extension alone.
+ */
+export function withTypeExt(name: string, kind: FileKind): string {
+  const t = SAVE_TYPES.find((x) => x.kind === kind);
+  const trimmed = name.trimEnd();
+  if (!t || !trimmed) return name;
+  const ext = extOf(trimmed);
+  if (ext && kindForName(trimmed) === kind) return trimmed;
+  if (!ext && kind === "wordstar") return trimmed;
+  const stem = ext ? trimmed.slice(0, trimmed.length - ext.length - 1) : trimmed;
+  // The case of the old extension, or else lower case if the name has any lower-case letters.
+  const lower = ext ? ext === ext.toLowerCase() && /[a-z]/.test(ext) : /[a-z]/.test(stem.replace(/^.*[\\/:]/, ""));
+  return stem + "." + (lower ? t.ext.toLowerCase() : t.ext);
+}
+
+/**
+ * Ask for the name to save a document under, with a line of file types
+ * under it: Tab (Shift-Tab back) or a tap picks the type, and the name's
+ * extension changes to match; typing an extension picks its type. A name
+ * given without an extension gets the chosen type's. Returns null if cancelled.
+ */
+async function askSaveName(app: App, kind: FileKind): Promise<{ path: string; typed: string } | null> {
+  const field = new Field("");
+  let chosen: FileKind = SAVE_TYPES.some((t) => t.kind === kind) ? kind : "wordstar";
+  const current = () => (extOf(field.value.trim()) ? kindForName(field.value.trim()) : chosen);
+  const types: Panel = {
+    height: () => 1,
+    draw(fb: Framebuffer, row: number) {
+      fb.fill(row, 0, fb.cols, 32, 0);
+      let c = fb.text(row, 0, "Type:", F_BRIGHT) + 2;
+      const cur = current();
+      for (const t of SAVE_TYPES) {
+        const label = ` ${t.name} `;
+        fb.text(row, c, label, t.kind === cur ? F_REVERSE : 0);
+        fb.setHot(row, c, label.length, "key:SaveType:" + t.kind);
+        c += label.length + 1;
+      }
+      fb.rich(row, c + 2, "({Tab} changes it)", 0, F_BRIGHT);
+    },
+  };
+  const step = (d: number) => {
+    const i = SAVE_TYPES.findIndex((t) => t.kind === current());
+    return SAVE_TYPES[(i + d + SAVE_TYPES.length) % SAVE_TYPES.length].kind;
+  };
+  for (;;) {
+    const r = await app.prompt("Name of file to save as?", {
+      file: true,
+      recall: "open",
+      maxLength: 64,
+      field,
+      after: types,
+      exitKeys: ["^I", "S-Tab", ...SAVE_TYPES.map((t) => "SaveType:" + t.kind)],
+    });
+    if (r.kind === "key") {
+      chosen = r.key === "^I" ? step(1) : r.key === "S-Tab" ? step(-1) : (r.key.slice(9) as FileKind);
+      field.value = withTypeExt(field.value, chosen);
+      field.cursor = field.value.length;
+      continue;
+    }
+    if (r.kind !== "ok") return null;
+    let typed = r.value.trim();
+    if (!typed) return null;
+    if (!extOf(typed) && chosen !== "wordstar") typed = withTypeExt(typed, chosen);
+    if (/[<>|"*?]/.test(typed.replace(/^[A-Za-z]:/, ""))) {
+      await app.message("That filename contains invalid characters.");
+      continue;
+    }
+    const path = app.resolvePath(typed);
+    const st = await app.host.fs.stat(path).catch(() => null);
+    if (st?.isDir) {
+      app.logged = path;
+      await app.directory.load(path);
+      field.value = "";
+      field.cursor = 0;
+      continue;
+    }
+    return { path, typed };
+  }
+}
+
 /**
  * Ask for the name to save the document under (a Speed Write document's
  * first save, or ^KT). The wording is a reconstruction: the Release 5 manual
- * doesn't show this prompt. Returns false if cancelled.
+ * doesn't show this prompt. Documents also get a choice of file type.
+ * Returns false if cancelled.
  */
 async function nameDocument(ed: Editor): Promise<boolean> {
   const app = ed.app;
   for (;;) {
-    const picked = await askFile(app, "Name of file to save as?", [], "open");
+    const picked = ed.nondoc ? await askFile(app, "Name of file to save as?", [], "open") : await askSaveName(app, ed.kind);
     if (!picked) return false;
     if (/\.\$[A-Z]\$$/i.test(picked.path)) {
       await app.message("Can't edit temporary files (files with $ in name extension).");

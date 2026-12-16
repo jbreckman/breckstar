@@ -21,6 +21,8 @@ import { alignParagraph, HyphenRequest, paragraphRange, paragraphStart, wrapAtCu
 import { decodeEmbedded, encodeNote, encodeParaNumber, noteText, numberNotes, type Embedded } from "../core/notes";
 import { paraNumberLevels, paraNumbers } from "../core/paranum";
 import { BLOB_BASE, BLOB_LAST, isBlobChar } from "../core/wsfile";
+import { misspelled, WORD } from "./spell";
+import { MIN_EDIT_ROWS } from "../screen/renderer";
 import { defaultFormat, dotFlag, FormatState, FormatTracker, nextTab, parseDot } from "../core/format";
 import {
   A_BOLD,
@@ -41,6 +43,7 @@ import {
   Framebuffer,
   F_ALT,
   F_BLOCK,
+  F_MISSPELL,
   F_BRIGHT,
   F_CONTROL,
   F_DIM,
@@ -413,6 +416,22 @@ export class Editor implements View {
     return rows;
   }
 
+  /**
+   * Plain editing needs only a few rows: the status line, the ruler, a few
+   * lines of text (more with two windows) and the function-key labels. On a
+   * short window (a tablet's keyboard up) the text stays its size.
+   */
+  minRows(cols: number): number {
+    const app = this.app;
+    const fkeys = app.settings.showFkeyLabels && app.helpLevel >= 1 ? 2 : 0;
+    const ruler = this.ruler && !this.nondoc && !this.preview ? 1 : 0;
+    const split = app.windows?.split ? 4 : 0;
+    // A menu (^K ^O ^P ^Q, the Edit Menu at help level 3, a prompt) must fit too, with a few lines under it.
+    const top = this.topPanel();
+    const menu = top ? (top.minHeight ? top.minHeight(cols) : top.height(cols)) : 0;
+    return Math.max(MIN_EDIT_ROWS, 1 + menu + ruler + (menu ? 3 : 4) + split + fkeys);
+  }
+
   draw(fb: Framebuffer) {
     const app = this.app;
     const cols = fb.cols;
@@ -592,6 +611,7 @@ export class Editor implements View {
       this.doc.line(i).end === "soft",
     );
     const cells: RowCell[] = v.cells.map((c) => ({ glyph: c.glyph, flags: isDot ? 0 : this.flagsFor(c.attr), src: c.src }));
+    if (!isDot && !this.nondoc && this.app.settings.spellUnderline) this.underlineMisspelled(i, text, cells, v.srcToCell);
     // Block highlighting.
     if (this.blockShown()) {
       const b = this.blockB;
@@ -633,6 +653,25 @@ export class Editor implements View {
       }
     }
     return { cells, srcToCell };
+  }
+
+  /**
+   * The red wavy underline under misspelled words. The word being typed (the
+   * cursor just after it) is left until the cursor moves on.
+   */
+  private underlineMisspelled(i: number, text: string, cells: RowCell[], srcToCell: number[]) {
+    const re = new RegExp(WORD.source, "g");
+    for (let m = re.exec(text); m; m = re.exec(text)) {
+      const end = m.index + m[0].length;
+      if (i === this.cursor.line && this.cursor.col === end) continue;
+      // Part of a longer token (a file name, an address, "x2"): leave it.
+      if (/[\w@\\/]/.test(text[end] ?? "") || /[\w@\\/]/.test(text[m.index - 1] ?? "")) continue;
+      if (!misspelled(this.app, m[0])) continue;
+      for (let c = m.index; c < end; c++) {
+        const cell = cells[srcToCell[c]];
+        if (cell && cell.src === c) cell.flags |= F_MISSPELL;
+      }
+    }
   }
 
   /** Display column (cell index) of a document position, ignoring markers. */

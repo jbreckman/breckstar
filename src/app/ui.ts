@@ -18,6 +18,8 @@ import type { Settings } from "./settings";
 export interface Panel {
   height(cols: number): number;
   draw(fb: Framebuffer, row: number): void;
+  /** Fewest rows it can be shown in (a directory can show fewer files); its height if not given. */
+  minHeight?(cols: number): number;
 }
 
 /** Spread a menu title: "EDIT MENU" -> " E D I T   M E N U ". */
@@ -87,6 +89,9 @@ export class StackPanel implements Panel {
   height(cols: number) {
     return this.parts.reduce((h, p) => h + p.height(cols), 0);
   }
+  minHeight(cols: number) {
+    return this.parts.reduce((h, p) => h + (p.minHeight ? p.minHeight(cols) : p.height(cols)), 0);
+  }
   draw(fb: Framebuffer, row: number) {
     for (const p of this.parts) {
       p.draw(fb, row);
@@ -140,11 +145,37 @@ export class Directory {
   drawnPerRow = 4;
   spec = "*";
   error = "";
+  /**
+   * Typeahead: what has been typed at a file prompt. Only names that start
+   * with it are shown (or, if none do, names that contain it; wildcards work
+   * too). Empty shows every entry.
+   */
+  filter = "";
+  private filterCache: { filter: string; entries: DirEntry[]; shown: DirEntry[] } | null = null;
 
   constructor(
     private host: Host,
     private settings: () => Settings,
   ) {}
+
+  /** The entries shown: all of them, or those matching the typeahead filter. */
+  get shown(): DirEntry[] {
+    const f = this.filter.replace(/^.*[\\/:]/, "").trim();
+    if (!f) return this.entries;
+    const c = this.filterCache;
+    if (c && c.filter === f && c.entries === this.entries) return c.shown;
+    let shown: DirEntry[];
+    if (/[*?]/.test(f)) {
+      const re = specToRegex(f.includes(".") ? f : f + "*");
+      shown = this.entries.filter((e) => re.test(e.name));
+    } else {
+      const lf = f.toLowerCase();
+      shown = this.entries.filter((e) => e.name.toLowerCase().startsWith(lf));
+      if (!shown.length) shown = this.entries.filter((e) => e.name.toLowerCase().includes(lf));
+    }
+    this.filterCache = { filter: f, entries: this.entries, shown };
+    return shown;
+  }
 
   display(e: DirEntry): string {
     const n = e.isDir ? "\\" + e.name : e.name;
@@ -185,16 +216,21 @@ export class Directory {
    * How many entries go on a row and how wide each column is. Entries run
    * across the rows, as WordStar's do; each column is as wide as its longest
    * name (17 at least, WordStar 5's cell), with a 3-column bar between
-   * columns. Names are shown whole unless one is wider than the screen.
+   * columns. There are always at least two columns: a name too long for half
+   * the screen is shortened (keeping its extension).
    */
   layout(cols: number): { per: number; widths: number[] } {
-    const cells = this.entries.map((e) => Math.min(cols, Math.max(MIN_CELL, this.cellWidth(e))));
-    for (let per = Math.max(1, Math.min(cells.length, Math.floor((cols + 3) / (MIN_CELL + 3)))); per > 1; per--) {
+    const entries = this.shown;
+    const maxCell = Math.max(MIN_CELL, Math.floor((cols - 3) / 2));
+    const cells = entries.map((e) => Math.min(maxCell, Math.max(MIN_CELL, this.cellWidth(e))));
+    for (let per = Math.max(2, Math.min(Math.max(2, cells.length), Math.floor((cols + 3) / (MIN_CELL + 3)))); per > 2; per--) {
       const widths = new Array<number>(per).fill(MIN_CELL);
       cells.forEach((w, i) => (widths[i % per] = Math.max(widths[i % per], w)));
       if (widths.reduce((a, b) => a + b, 0) + 3 * (per - 1) <= cols) return { per, widths };
     }
-    return { per: 1, widths: [Math.min(cols, Math.max(MIN_CELL, ...cells))] };
+    const widths = [MIN_CELL, MIN_CELL];
+    cells.forEach((w, i) => (widths[i % 2] = Math.min(maxCell, Math.max(widths[i % 2], w))));
+    return { per: 2, widths };
   }
 
   perRow(cols: number) {
@@ -210,7 +246,8 @@ export class Directory {
   draw(fb: Framebuffer, row: number, maxRows: number) {
     const { per, widths } = this.layout(fb.cols);
     this.drawnPerRow = per;
-    const totalRows = Math.ceil(this.entries.length / per);
+    const entries = this.shown;
+    const totalRows = Math.ceil(entries.length / per);
     const visible = Math.max(0, maxRows - 1);
     if (this.selected >= 0) {
       const r = Math.floor(this.selected / per);
@@ -222,21 +259,23 @@ export class Directory {
     let c = fb.text(row, 0, "DIRECTORY", F_REVERSE);
     c = fb.text(row, 12, this.host.fs.label(this.dir), F_REVERSE);
     c = fb.text(row, c + 2, formatFree(this.free), F_REVERSE);
-    c = fb.text(row, Math.max(c + 3, 38), "^W scroll up   ^Z scroll down", F_REVERSE);
+    // While typing a name, how many entries match it takes the place of the scroll keys.
+    const hint = entries !== this.entries ? `${entries.length} of ${this.entries.length} match "${this.filter.replace(/^.*[\\/:]/, "").trim()}"` : "^W scroll up   ^Z scroll down";
+    c = fb.text(row, Math.max(c + 3, 38), hint.slice(0, Math.max(0, fb.cols - Math.max(c + 3, 38))), F_REVERSE);
     if (this.error) fb.text(row, c + 3, this.error, F_REVERSE);
     for (let r = 0; r < visible; r++) {
       const y = row + 1 + r;
       fb.fill(y, 0, fb.cols, 32, 0);
       for (let k = 0, x = 0; k < per; x += widths[k] + 3, k++) {
         const idx = (this.scroll + r) * per + k;
-        const e = this.entries[idx];
+        const e = entries[idx];
         if (!e) break;
         const w = widths[k];
         // Only a name too long for the whole screen is cut short, with "~".
         let name = this.display(e);
         const size = e.isDir ? "" : formatSize(e.size);
         const room = w - (size ? size.length + 1 : 0);
-        if (name.length > room) name = name.slice(0, Math.max(0, room - 1)) + "~";
+        if (name.length > room) name = shorten(name, room);
         fb.text(y, x, name, idx === this.selected ? F_REVERSE : 0);
         fb.text(y, x + w - size.length, size);
         if (k < per - 1) fb.set(y, x + w + 1, 32, F_REVERSE);
@@ -248,8 +287,17 @@ export class Directory {
 
   /** Rows needed to show everything (heading included), capped. */
   wantedRows(cols: number, cap: number) {
-    return Math.min(cap, 1 + Math.max(1, Math.ceil(this.entries.length / this.perRow(cols))));
+    return Math.min(cap, 1 + Math.max(1, Math.ceil(this.shown.length / this.perRow(cols))));
   }
+}
+
+/** A name cut to fit `room` columns, with "~" where it was cut; the extension is kept. */
+export function shorten(name: string, room: number): string {
+  if (name.length <= room) return name;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 5 ? name.slice(dot) : "";
+  if (room - ext.length >= 4) return name.slice(0, room - ext.length - 1) + "~" + ext;
+  return name.slice(0, Math.max(0, room - 1)) + "~";
 }
 
 function specToRegex(spec: string): RegExp {
@@ -447,7 +495,7 @@ export async function editField(input: Input, field: Field, opts: PromptOptions,
         field.value = r;
         field.cursor = r.length;
       } else beeper.beep();
-    } else if (k === "^X" && opts.directory && opts.directory.entries.length) {
+    } else if (k === "^X" && opts.directory && opts.directory.shown.length) {
       const picked = await pickFromDirectory(input, opts.directory, field, beeper);
       if (picked !== null) {
         field.value = picked;
@@ -492,15 +540,15 @@ export async function editField(input: Input, field: Field, opts: PromptOptions,
 
 /** Move a highlight around the directory; Enter picks, ^U/Esc goes back to the prompt. */
 async function pickFromDirectory(input: Input, dir: Directory, field: Field, beeper: Beeper): Promise<string | null> {
-  dir.selected = Math.max(0, Math.min(dir.selected, dir.entries.length - 1));
+  dir.selected = Math.max(0, Math.min(dir.selected, dir.shown.length - 1));
   field.active = false;
   try {
     for (;;) {
       const per = dir.drawnPerRow;
       const k = (await input.next()).k;
-      const n = dir.entries.length;
+      const n = dir.shown.length;
       if (k === "^M") {
-        const e = dir.entries[dir.selected];
+        const e = dir.shown[dir.selected];
         return e.isDir ? e.name + "\\" : e.name;
       }
       if (k === "^U" || k === "Esc" || k === "^X" && dir.selected >= n - per) {

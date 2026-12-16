@@ -26,6 +26,8 @@ const BUTTONS: { label: string; key: string; title: string }[] = [
 /** Turn a hot-spot label from the screen into keys. */
 export function hotKeys(hot: string): { k: string; text?: string }[] {
   if (hot.startsWith("file:")) return [{ k: "PickFile", text: hot.slice(5) }];
+  // A choice on screen that stands for a key of its own (the file types under "save as").
+  if (hot.startsWith("key:")) return [{ k: hot.slice(4) }];
   if (hot === "◄┘") return [{ k: "^M" }]; // ◄┘
   if (hot === "Del" || hot === "Esc") return [{ k: hot }];
   if (hot === "Backspace") return [{ k: "^H" }];

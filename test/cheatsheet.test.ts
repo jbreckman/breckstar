@@ -64,6 +64,15 @@ describe("from the main menu", () => {
     expect(ws.exited()).toBe(true);
   });
 
+  it("the arrow keys (^E ^X ^S ^D) and PgUp/PgDn (^R ^C) don't run commands, so Down doesn't exit", async () => {
+    const ws = await run();
+    await ws.keys("^X^E^S^D^R^C");
+    ws.app.typeKey({ k: "^X", name: "Down" });
+    await ws.settle();
+    expect(ws.exited()).toBe(false);
+    expect(atOpening(ws)).toBe(true);
+  });
+
   it("^F then F again, with LAMP*.*, lists only those files; ^F F *.* lists them all", async () => {
     const ws = await run();
     for (const n of ["LAMP1", "LAMP2.DOC", "RAIN"]) await ws.write(ws.app.resolvePath(n), "x\n");

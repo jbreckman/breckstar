@@ -3,7 +3,7 @@
  * theme, at native text-mode resolution (e.g. 720x400 for 80x25 with the
  * 9x16 VGA font). The canvas is scaled up with nearest-neighbour sampling.
  */
-import { Framebuffer } from "./framebuffer";
+import { F_MISSPELL, Framebuffer } from "./framebuffer";
 import { BitmapFont } from "./fonts";
 import { Theme } from "./themes";
 
@@ -17,6 +17,8 @@ export interface ScaleOptions {
   fill: boolean;
   /** Rows of the classic screen when fill is off (25, 43 or 50). */
   classicRows: number;
+  /** Fewest rows to fit when filling the window (what is open needs; MIN_ROWS by default). */
+  minRows?: number;
   /** Stretch vertically to a 4:3 picture, like a CRT monitor. */
   crtAspect: boolean;
 }
@@ -24,6 +26,17 @@ export interface ScaleOptions {
 /** The smallest screen WordStar's layout needs. */
 export const MIN_COLS = 80;
 export const MIN_ROWS = 25;
+/**
+ * Rows enough for plain editing (status line, a few lines of text): with
+ * nothing else open, the screen keeps its size and shows fewer rows (a phone's
+ * or tablet's keyboard taking half the window), rather than shrinking to 25.
+ */
+export const MIN_EDIT_ROWS = 8;
+/** A screen that needs more (a tall settings screen) shrinks to show at most this many. */
+const MAX_MIN_ROWS = 50;
+
+/** The wavy line under a misspelled word. */
+const MISSPELL_RED = parseColor("#ff3b30");
 /** WordStar lines are at most 255 columns; wider screens would show nothing more. */
 export const MAX_COLS = 256;
 
@@ -45,6 +58,8 @@ export class Renderer {
   private blinkTimer: number | undefined;
   private raf = 0;
   cursorBlink = true;
+  /** "block" shows the character under the cursor in reverse video; "underline" is the PC's thin cursor. */
+  cursorShape: "block" | "underline" = "block";
 
   constructor(
     public canvas: HTMLCanvasElement,
@@ -97,7 +112,7 @@ export class Renderer {
     const availW = Math.max(1, containerW * dpr);
     const availH = Math.max(1, containerH * dpr);
     const minCols = MIN_COLS;
-    const minRows = opts.fill ? MIN_ROWS : opts.classicRows;
+    const minRows = opts.fill ? Math.max(1, Math.min(MAX_MIN_ROWS, opts.minRows ?? MIN_ROWS)) : opts.classicRows;
     // CRT aspect: the classic 80x25 picture is shown at 4:3.
     const aspectY = opts.crtAspect ? (MIN_COLS * fw * 3) / 4 / (MIN_ROWS * fh) : 1;
     const fits = (s: number) => availW / (fw * s) >= minCols && availH / (fh * s * aspectY) >= minRows;
@@ -160,33 +175,56 @@ export class Renderer {
     return s;
   }
 
-  paint() {
+  /** Paint one character cell (inverted: the block cursor). */
+  private paintCell(r: number, c: number, inverted: boolean) {
     const fb = this.fb;
     const px = this.pixels!;
     const { w: fw, h: fh, glyphs } = this.font;
     const stride = fb.cols * fw;
-    const underRow = fh - 1;
-    for (let r = 0; r < fb.rows; r++) {
-      for (let c = 0; c < fb.cols; c++) {
-        const i = r * fb.cols + c;
-        const st = this.style(fb.flags[i]);
-        const g = glyphs[fb.glyphs[i]];
-        let base = r * fh * stride + c * fw;
-        for (let y = 0; y < fh; y++, base += stride) {
-          const bits = st.underline && y === underRow ? (1 << fw) - 1 : g[y];
-          for (let x = 0; x < fw; x++) px[base + x] = bits & (1 << (fw - 1 - x)) ? st.fg : st.bg;
-        }
+    const i = r * fb.cols + c;
+    const flags = fb.flags[i];
+    const st = this.style(flags);
+    const fg = inverted ? st.bg : st.fg;
+    const bg = inverted ? st.fg : st.bg;
+    const g = glyphs[fb.glyphs[i]];
+    let base = r * fh * stride + c * fw;
+    for (let y = 0; y < fh; y++, base += stride) {
+      const bits = st.underline && y === fh - 1 ? (1 << fw) - 1 : g[y];
+      for (let x = 0; x < fw; x++) px[base + x] = bits & (1 << (fw - 1 - x)) ? fg : bg;
+    }
+    if (flags & F_MISSPELL) {
+      // A wave two pixels high along the bottom of the cell, continuous from cell to cell.
+      const bottom = (r + 1) * fh - 1;
+      for (let x = 0; x < fw; x++) {
+        const phase = (c * fw + x) % 4;
+        const y = bottom - (phase === 0 ? 0 : phase === 2 ? 2 : 1);
+        px[y * stride + c * fw + x] = MISSPELL_RED;
       }
+    }
+  }
+
+  paint() {
+    const fb = this.fb;
+    const px = this.pixels!;
+    const { w: fw, h: fh } = this.font;
+    const stride = fb.cols * fw;
+    for (let r = 0; r < fb.rows; r++) {
+      for (let c = 0; c < fb.cols; c++) this.paintCell(r, c, false);
     }
     const cur = fb.cursor;
     if (cur.visible && (this.blinkOn || !this.cursorBlink) && cur.row >= 0 && cur.row < fb.rows && cur.col >= 0 && cur.col < fb.cols) {
-      // Underline cursor (scan lines near the bottom of the cell), in the cell's foreground colour.
-      const i = cur.row * fb.cols + cur.col;
-      const st = this.style(fb.flags[i]);
-      const top = Math.max(0, fh - Math.max(2, Math.round(fh / 8)) - 1);
-      for (let y = top; y < fh - 1; y++) {
-        const base = (cur.row * fh + y) * stride + cur.col * fw;
-        for (let x = 0; x < fw; x++) px[base + x] = st.fg;
+      if (this.cursorShape === "block") {
+        // The whole character cell in reverse video.
+        this.paintCell(cur.row, cur.col, true);
+      } else {
+        // Underline cursor (scan lines near the bottom of the cell), in the cell's foreground colour.
+        const i = cur.row * fb.cols + cur.col;
+        const st = this.style(fb.flags[i]);
+        const top = Math.max(0, fh - Math.max(2, Math.round(fh / 8)) - 1);
+        for (let y = top; y < fh - 1; y++) {
+          const base = (cur.row * fh + y) * stride + cur.col * fw;
+          for (let x = 0; x < fw; x++) px[base + x] = st.fg;
+        }
       }
     }
     this.ctx.putImageData(this.image!, 0, 0);

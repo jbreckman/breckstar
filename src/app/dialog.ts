@@ -116,12 +116,26 @@ export type DialogResult = Record<string, string> | null;
  */
 export async function runDialog(app: App, box: DialogBox, help?: () => Promise<void>): Promise<DialogResult> {
   const dir = app.directoryOn ? app.directory : null;
+  // Typeahead in a file field: once its answer is changed, the directory shows only names that match.
+  const typed = () => {
+    const i = box.active;
+    const v = box.fields[i].value;
+    return v !== box.items[i].value ? v : "";
+  };
   const below: Panel = {
     height(cols: number) {
       const it = box.items[box.active];
       if (it.below) return 1 + it.below().length;
-      if (it.directory && dir) return 1 + dir.wantedRows(cols, Math.max(3, Math.min(app.fb.rows - 2 - box.height() - 1, 14)));
+      if (it.directory && dir) {
+        dir.filter = typed();
+        return 1 + dir.wantedRows(cols, Math.max(4, app.fb.rows - 1 - box.height() - 1));
+      }
       return 0;
+    },
+    minHeight() {
+      const it = box.items[box.active];
+      if (it.below) return 1 + it.below().length;
+      return it.directory && dir ? 1 + 1 + 3 : 0;
     },
     draw(fb: Framebuffer, row: number) {
       const it = box.items[box.active];
@@ -133,18 +147,24 @@ export async function runDialog(app: App, box: DialogBox, help?: () => Promise<v
         });
       } else if (it.directory && dir) {
         fb.fill(row, 0, fb.cols, 32, 0);
+        dir.filter = typed();
         dir.draw(fb, row + 1, this.height(fb.cols) - 1);
       }
     },
   };
   const panel: Panel = {
     height: (cols) => box.height() + below.height(cols),
+    minHeight: (cols) => box.height() + (below.minHeight?.(cols) ?? 0),
     draw: (fb, row) => {
       box.draw(fb, row);
       below.draw(fb, row + box.height());
     },
   };
   const answers = (): Record<string, string> => Object.fromEntries(box.items.map((it, i) => [it.id, box.fields[i].value]));
+  if (dir) dir.filter = "";
+  const done = () => {
+    if (dir) dir.filter = "";
+  };
   return app.withPanel(panel, async () => {
     const go = (i: number) => {
       box.fields[box.active].active = false;
@@ -204,7 +224,7 @@ export async function runDialog(app: App, box: DialogBox, help?: () => Promise<v
           return null; // ^U, F2, Esc
       }
     }
-  });
+  }).finally(done);
 }
 
 function rememberIfSet(key: string, v: string) {

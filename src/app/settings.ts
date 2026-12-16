@@ -27,6 +27,10 @@ export interface Settings {
    */
   maximizeFullScreen: boolean;
   cursorBlink: boolean;
+  /** "block": the character under the cursor in reverse video; "underline": the PC's thin cursor. */
+  cursorShape: "block" | "underline";
+  /** Misspelled words get a red wavy underline as you type. */
+  spellUnderline: boolean;
   /** Which physical modifier key(s) act as WordStar's Ctrl key. */
   ctrlKey: CtrlChoice;
   /** Cmd+C / Cmd+V (Mac) and Ctrl+Ins / Shift+Ins copy the block / paste. */
@@ -196,6 +200,8 @@ export function defaultSettings(os: string): Settings {
     crtAspect: false,
     maximizeFullScreen: true,
     cursorBlink: true,
+    cursorShape: "block",
+    spellUnderline: true,
     ctrlKey: "ctrl",
     clipboardKeys: true,
     helpLevel: 2,

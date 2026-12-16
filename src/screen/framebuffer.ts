@@ -17,6 +17,7 @@ export const F_DIM = 128; // soft-space dots, soft hyphens, ruler (theme depende
 export const F_BORDER = 256; // menu boxes
 export const F_TITLE = 512; // menu titles in borders
 export const F_FLAG = 1024; // flag column
+export const F_MISSPELL = 2048; // a misspelled word: a red wavy line under it
 
 export class Framebuffer {
   glyphs: Uint8Array;

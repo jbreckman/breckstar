@@ -438,7 +438,12 @@ move.`,
 
 Saves the document under a new name and returns to the Opening Menu. The
 file you opened is not changed. Use it to name a Speed Write document, or
-to keep the old version of a file under its own name.`,
+to keep the old version of a file under its own name.
+
+Under the name, the file types: {WordStar}, {Text}, {Word} (.DOCX), {RTF},
+{HTML} and {Final Draft} (.FDX). Press {Tab} (or tap one) to choose: the
+name's extension changes to match. A name typed with an extension saves as
+that type.`,
 
   "^KS": `{^KS}  SAVE AND RESUME EDITING   (or F6)
 

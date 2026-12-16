@@ -27,6 +27,12 @@ export class OpeningMenu implements View {
     return rows;
   }
 
+  /** The menu and a few rows of the directory. */
+  minRows(): number {
+    const menu = this.app.helpLevel >= 1 ? this.menuRows().length + 2 : 0;
+    return 1 + menu + (this.app.directoryOn ? 1 + 1 + 3 : 0);
+  }
+
   draw(fb: Framebuffer) {
     const app = this.app;
     app.drawTitleStatus(fb);
@@ -111,10 +117,11 @@ export async function openingMenu(app: App, startWith?: () => Promise<boolean>):
       await app.directory.load(app.logged);
       continue;
     }
-    // Commands are plain letters (upper or lower case), or the same letters with
+    // Commands are plain letters (upper or lower case). A few also work with
     // Ctrl (^F F turns the directory off and on again); ^J and F1 are help.
-    // ^W and ^Z scroll the directory; Enter, Tab, Backspace and ^U do nothing.
-    const ctrl = /^\^[A-Z]$/.test(key.k) && !"HIMUWZ".includes(key.k[1]) ? key.k[1] : null;
+    // Not the cursor keys' letters: the arrows, PgUp and PgDn send ^E ^X ^S
+    // ^D ^R ^C, and Down must not exit WordStar. ^W and ^Z scroll the directory.
+    const ctrl = /^\^[AFJLNOP]$/.test(key.k) && !key.name ? key.k[1] : null;
     const L = ctrl ?? (key.k.length === 1 ? key.k.toUpperCase() : key.k === "F1" ? "J" : key.k);
     app.cmd = ctrl ?? (key.k.length === 1 ? key.k.toUpperCase() : "");
     try {

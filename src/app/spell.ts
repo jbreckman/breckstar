@@ -7,15 +7,20 @@ import { Anchor, SOFT_HYPHEN } from "../core/doc";
 import { paragraphStart } from "../core/align";
 import type { Editor } from "./editor";
 import { BoxPanel, type Panel } from "./ui";
-import { escapeRich } from "./app";
+import { escapeRich, type App } from "./app";
 
 interface Speller {
   correct(w: string): boolean;
   suggest(w: string): string[];
   add(w: string): void;
+  remove(w: string): void;
 }
 
 let speller: Promise<Speller> | null = null;
+/** The dictionary once it has loaded (the underline needs an answer at once). */
+let loaded: Speller | null = null;
+/** Words already looked up for the underline. */
+const verdicts = new Map<string, boolean>();
 
 async function loadSpeller(personal: string[]): Promise<Speller> {
   const [{ default: nspell }, aff, dic] = await Promise.all([
@@ -31,13 +36,15 @@ async function loadSpeller(personal: string[]): Promise<Speller> {
     correct: (w) => sp.correct(w),
     suggest: (w) => sp.suggest(w),
     add: (w) => void sp.add(w),
+    remove: (w) => void sp.remove(w),
   };
 }
 
-function getSpeller(ed: Editor): Promise<Speller> {
+function getSpeller(app: App): Promise<Speller> {
   if (!speller) {
-    const p = loadSpeller(ed.app.settings.personalDictionary);
+    const p = loadSpeller(app.settings.personalDictionary);
     speller = p;
+    p.then((sp) => (loaded = sp)).catch(() => {});
     // A failed download (e.g. a flaky connection) is retried next time, not remembered.
     p.catch((e) => {
       console.error("spelling dictionary:", e);
@@ -47,7 +54,53 @@ function getSpeller(ed: Editor): Promise<Speller> {
   return speller;
 }
 
-const WORD = /[A-Za-zÀ-ɏ](?:[A-Za-zÀ-ɏ'\x1E]*[A-Za-zÀ-ɏ])?/g;
+export const WORD = /[A-Za-zÀ-ɏ](?:[A-Za-zÀ-ɏ'\x1E]*[A-Za-zÀ-ɏ])?/g;
+
+/**
+ * For the red underline: is this word (as WORD matches it) misspelled? Null
+ * while the dictionary is still loading (it starts loading here, and the
+ * screen is redrawn when it is ready). Words in capitals (character cues,
+ * scene headings) and words with digits are left alone, as word processors do.
+ */
+export function misspelled(app: App, raw: string): boolean | null {
+  if (!loaded) {
+    getSpeller(app)
+      .then(() => app.redraw())
+      .catch(() => {});
+    return null;
+  }
+  const w = clean(raw).replace(/^'+|'+$/g, "");
+  if (w.length < 2 || /\d/.test(w) || w === w.toUpperCase()) return false;
+  let v = verdicts.get(w);
+  if (v === undefined) {
+    v = !loaded.correct(w);
+    verdicts.set(w, v);
+  }
+  return v;
+}
+
+/** Add a word to the personal dictionary (saved in the settings). */
+export async function addPersonalWord(app: App, w: string) {
+  w = w.trim();
+  if (!w) return;
+  (await getSpeller(app).catch(() => null))?.add(w);
+  verdicts.clear();
+  if (!app.settings.personalDictionary.includes(w)) {
+    app.settings.personalDictionary.push(w);
+    await app.saveSettings();
+  }
+}
+
+/** Take a word out of the personal dictionary. */
+export async function removePersonalWord(app: App, w: string) {
+  const list = app.settings.personalDictionary;
+  const i = list.findIndex((x) => x === w) >= 0 ? list.indexOf(w) : list.findIndex((x) => x.toLowerCase() === w.toLowerCase());
+  if (i < 0) return;
+  const [gone] = list.splice(i, 1);
+  (await getSpeller(app).catch(() => null))?.remove(gone);
+  verdicts.clear();
+  await app.saveSettings();
+}
 
 function clean(w: string) {
   return w.split(SOFT_HYPHEN).join("");
@@ -147,7 +200,7 @@ export async function spellCheck(ed: Editor, mode: "rest" | "word" | "enter") {
   app.redraw();
   let sp: Speller;
   try {
-    sp = await getSpeller(ed);
+    sp = await getSpeller(ed.app);
   } catch {
     ed.waiting = false;
     await app.message(["Can't check spelling. Possible reasons:", "1. Spelling is turned off", "2. Not enough memory", "3. Can't find the dictionary"]);
@@ -156,13 +209,7 @@ export async function spellCheck(ed: Editor, mode: "rest" | "word" | "enter") {
     ed.waiting = false;
   }
   const panel = new SpellPanel();
-  const addPersonal = async (w: string) => {
-    sp.add(w);
-    if (!app.settings.personalDictionary.includes(w)) {
-      app.settings.personalDictionary.push(w);
-      await app.saveSettings();
-    }
-  };
+  const addPersonal = (w: string) => addPersonalWord(app, w);
 
   if (mode === "enter") {
     panel.enterMode = true;

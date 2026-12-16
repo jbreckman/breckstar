@@ -13,7 +13,8 @@ import { formatKeys, parseKeys } from "./keys";
 import { defaultSettings, type CtrlChoice, type Settings } from "./settings";
 import { fixkeyMenu } from "./fixkey";
 import { showCode } from "./smartkey";
-import { drawBox, rememberAnswer } from "./ui";
+import { BoxPanel, drawBox, rememberAnswer, type Panel } from "./ui";
+import { addPersonalWord, removePersonalWord } from "./spell";
 
 interface Item {
   key: string;
@@ -72,6 +73,12 @@ const DISPLAY: Item[] = [
   { key: "E", label: "Classic rows", value: (s) => String(s.classicRows), change: (_a, s) => void (s.classicRows = cycle([25, 43, 50], s.classicRows)) },
   { key: "F", label: "CRT 4:3 shape", value: (s) => onOff(s.crtAspect), change: (_a, s) => void (s.crtAspect = !s.crtAspect) },
   { key: "G", label: "Cursor blinks", value: (s) => onOff(s.cursorBlink), change: (_a, s) => void (s.cursorBlink = !s.cursorBlink) },
+  {
+    key: "8",
+    label: "Cursor shape",
+    value: (s) => (s.cursorShape === "underline" ? "Underline" : "Block"),
+    change: (_a, s) => void (s.cursorShape = s.cursorShape === "underline" ? "block" : "underline"),
+  },
   { key: "H", label: "Fkey labels", value: (s) => onOff(s.showFkeyLabels), change: (_a, s) => void (s.showFkeyLabels = !s.showFkeyLabels) },
   { key: "I", label: "Beep", value: (s) => onOff(s.beep), change: (_a, s) => void (s.beep = !s.beep) },
   {
@@ -130,6 +137,8 @@ const KEYBOARD: Item[] = [
       if (n !== null) s.shorthandSpace = Math.round(n);
     },
   },
+  { key: "9", label: "Spelling marks", value: (s) => onOff(s.spellUnderline), change: (_a, s) => void (s.spellUnderline = !s.spellUnderline) },
+  { key: "0", label: "Personal dict.", value: (s) => `${s.personalDictionary.length} word${s.personalDictionary.length === 1 ? "" : "s"}`, change: (app) => personalDictionary(app) },
   {
     key: "Z",
     label: "SmartKey",
@@ -229,6 +238,10 @@ class SettingsView implements View {
       " {Esc} save and return    {^U} cancel changes    {!} restore all defaults",
     ];
   }
+  /** The whole settings box, and the notes under it. */
+  minRows(): number {
+    return 1 + this.rows().length + 2 + 2;
+  }
   draw(fb: Framebuffer) {
     const app = this.app;
     fb.fill(0, 0, fb.cols, 32, F_REVERSE);
@@ -269,7 +282,8 @@ export async function settingsScreen(app: App): Promise<void> {
         return;
       }
       if (k === "^U") {
-        Object.assign(s, before);
+        // Words added to or taken from the personal dictionary are already saved.
+        Object.assign(s, before, { personalDictionary: s.personalDictionary });
         app.helpLevel = s.helpLevel;
         return;
       }
@@ -301,6 +315,34 @@ export async function settingsScreen(app: App): Promise<void> {
     app.view = prevView;
     app.panel = prevPanel;
     app.cmd = prevCmd;
+  }
+}
+
+/**
+ * The personal dictionary: the words the spelling check and the red underline
+ * accept besides the dictionary's own. Typing a word adds it, or takes it out
+ * if it is already there. (A word can also be added at ^QL or ^QN with A.)
+ */
+async function personalDictionary(app: App) {
+  for (;;) {
+    const words = [...app.settings.personalDictionary].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const per = Math.max(1, Math.floor((app.fb.cols - 2) / 20));
+    const list: string[] = [];
+    for (let i = 0; i < words.length; i += per) list.push(" " + words.slice(i, i + per).map((w) => escapeRich(w.length > 18 ? w.slice(0, 17) + "~" : w).padEnd(19)).join(" "));
+    const above: Panel = new BoxPanel("PERSONAL DICTIONARY", () => [
+      ...(list.length ? list : ["  (no words yet)"]),
+      "",
+      "  Type a word to add it, or one in the list to take it out; {Enter} alone: done.",
+    ]);
+    const r = await app.prompt("Word to add or remove?", { maxLength: 40, above });
+    const w = r.kind === "ok" ? r.value.trim() : "";
+    if (!w) return;
+    if (/\s/.test(w)) {
+      await app.message("Type one word at a time.");
+      continue;
+    }
+    if (app.settings.personalDictionary.some((x) => x.toLowerCase() === w.toLowerCase())) await removePersonalWord(app, w);
+    else await addPersonalWord(app, w);
   }
 }
 

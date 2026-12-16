@@ -45,6 +45,22 @@ New documents start ragged right and without the ruler line. WordStar
 started with both on. `^OJ` and `^OT` turn them on for a document, and the
 settings (`4` and `5`) change where new documents start.
 
+Some conveniences WordStar didn't have:
+
+- **Spelling marks:** misspelled words get a red wavy underline (words in
+  capitals, like character cues, are left alone). `A` at the Spelling Check
+  Menu (`^QN`, `^QL`) adds a word to your personal dictionary; settings `0`
+  lists the words and takes them out again, and `9` turns the marks off.
+- **Typeahead:** at a file name prompt, the directory shows only the files
+  that start with what you've typed so far.
+- **Save as a type:** `^KT` shows the file types under the name; `Tab`
+  chooses one and changes the extension to match.
+- **Small screens:** while you're just editing, the text keeps its size on
+  a short window (a tablet's keyboard taking half the screen) and shows
+  fewer lines; it shrinks only while a menu needs the room.
+- **Cursor:** a block over the character, as on most PCs of the day (settings
+  `8` switches to a thin underline).
+
 Release 5 features include:
 
 - **Auto-align:** paragraphs realign as you type (`^OA` turns it off).
