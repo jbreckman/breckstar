@@ -275,6 +275,6 @@ export function mergeSettings(stored: unknown, os: string): Settings {
   }
   if (!(s.smartKeyEscape >= 0 && s.smartKeyEscape < 128)) s.smartKeyEscape = 0x60;
   if (!(s.smartKeyLeadIn >= -1 && s.smartKeyLeadIn < 128) || s.smartKeyLeadIn === s.smartKeyEscape) s.smartKeyLeadIn = -1;
-  s.helpLevel = Math.max(0, Math.min(3, Math.round(s.helpLevel)));
+  s.helpLevel = Math.max(0, Math.min(4, Math.round(s.helpLevel)));
   return s;
 }

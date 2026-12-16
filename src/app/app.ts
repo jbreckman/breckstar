@@ -182,9 +182,14 @@ export class App {
     this.renderer.schedule();
   }
 
-  /** Change the help level for this session (4 = pull-down menus). */
+  /**
+   * Change the help level (4 = pull-down menus). WordStar kept a ^JH change for the session
+   * only (WSCHANGE made it permanent); with no WSCHANGE here, it is saved for the next start.
+   */
   setHelpLevel(n: number) {
     this.helpLevel = Math.max(0, Math.min(4, Math.round(n)));
+    this.settings.helpLevel = this.helpLevel;
+    void this.saveSettings();
     this.redraw();
   }
 

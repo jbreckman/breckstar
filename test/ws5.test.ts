@@ -157,6 +157,15 @@ describe("help level", () => {
     await ws.keys("3");
     expect(ws.app.helpLevel).toBe(3);
   });
+
+  it("keeps a help level chosen at J J for the next start", async () => {
+    ws = await run();
+    await ws.keys("JJ1");
+    expect(ws.app.helpLevel).toBe(1);
+    const saved = structuredClone(await ws.app.host.loadSettings());
+    const next = await run(saved as Record<string, unknown>);
+    expect(next.app.helpLevel).toBe(1);
+  });
 });
 
 describe("Speed Write and ^KT", () => {

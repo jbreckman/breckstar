@@ -133,6 +133,9 @@ function createWindow(): void {
     title: "BreckStar",
     show: false,
     autoHideMenuBar: false,
+    // Packaged builds carry the icon in the executable; a development run on Windows or
+    // Linux takes it from here (scripts/run-electron.mjs handles macOS).
+    ...(app.isPackaged ? {} : { icon: path.join(app.getAppPath(), "build", "icon.png") }),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,

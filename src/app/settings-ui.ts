@@ -108,7 +108,7 @@ const KEYBOARD: Item[] = [
     label: "Start help level",
     value: (s) => String(s.helpLevel),
     change: (app, s) => {
-      s.helpLevel = (s.helpLevel + 3) % 4;
+      s.helpLevel = (s.helpLevel + 4) % 5;
       app.helpLevel = s.helpLevel;
     },
   },
