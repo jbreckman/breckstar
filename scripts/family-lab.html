@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Family lab: BreckStar splash cartoons</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 20px 24px 60px;
+        background: #111;
+        color: #ddd;
+        font: 14px/1.4 -apple-system, "Segoe UI", sans-serif;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 20px;
+        color: #fff;
+      }
+      .intro {
+        margin: 0 0 20px;
+        color: #999;
+        max-width: 70em;
+      }
+      code {
+        color: #ccc;
+      }
+      #cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: #000;
+        border: 1px solid #333;
+        border-radius: 6px;
+        padding: 12px;
+      }
+      .card.has-note {
+        border-color: #a83;
+      }
+      .head {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+      .num {
+        font: 700 16px Menlo, monospace;
+        color: #fd4;
+      }
+      .off {
+        font-size: 12px;
+        color: #f96;
+      }
+      .head a {
+        margin-left: auto;
+        color: #8cf;
+        font-size: 12px;
+      }
+      .pics {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .pics img,
+      .pics .nophoto {
+        width: 190px;
+        height: 190px;
+        object-fit: cover;
+        border-radius: 4px;
+        flex: none;
+      }
+      .nophoto {
+        display: grid;
+        place-items: center;
+        background: #1a1a1a;
+        color: #666;
+      }
+      pre {
+        margin: 0;
+        font: 13px/1.1 Menlo, Consolas, monospace;
+        color: #fff;
+      }
+      label {
+        display: block;
+        margin-top: 10px;
+        font-size: 12px;
+        color: #999;
+      }
+      input,
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        margin-top: 3px;
+        padding: 6px 8px;
+        background: #1a1a1a;
+        color: #fff;
+        border: 1px solid #444;
+        border-radius: 4px;
+        font: inherit;
+      }
+      input:disabled {
+        color: #888;
+      }
+      textarea {
+        min-height: 64px;
+        resize: vertical;
+      }
+      .status {
+        font-size: 12px;
+        color: #6c6;
+        min-height: 1em;
+      }
+      .status.error {
+        color: #f66;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Family lab</h1>
+    <p class="intro">
+      Every cartoon the splash screen can show, beside the photo it was drawn from. Type a name to
+      show it under the cartoon (leave it empty for none): it's saved into
+      <code>scripts/make-family-cartoons.py</code> and the cartoons are redrawn. Write what's good or
+      bad about a cartoon in its notes; they're saved to <code>family/notes.json</code> (not committed).
+      Then ask Claude to go through the notes. Everything saves as you type.
+    </p>
+    <div id="cards"></div>
+    <script>
+      const cards = document.getElementById("cards");
+      const timers = {};
+
+      // The cartoon, coloured a character at a time as on the splash (3 hex digits per character).
+      function cartoon(p) {
+        const pre = document.createElement("pre");
+        let ci = 0;
+        p.t.split("\n").forEach((line, r) => {
+          if (r) pre.append("\n");
+          for (const ch of line) {
+            const c = p.c.substr(ci++ * 3, 3);
+            if (ch === " ") pre.append(" ");
+            else {
+              const s = document.createElement("span");
+              s.style.color = "#" + c;
+              s.textContent = ch;
+              pre.append(s);
+            }
+          }
+        });
+        return pre;
+      }
+
+      function save(i, field, value, status) {
+        clearTimeout(timers[i + field]);
+        status.textContent = "…";
+        status.className = "status";
+        timers[i + field] = setTimeout(async () => {
+          try {
+            const res = await fetch("/family-lab/save", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ i, [field]: value }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            const d = await res.json();
+            status.textContent = "saved";
+            // A new name redraws the cartoons: show this one again.
+            if (field === "name") {
+              const card = cards.children[i - 1];
+              card.querySelector("pre").replaceWith(cartoon(d.people[i - 1]));
+            }
+            cards.children[i - 1].classList.toggle("has-note", !!d.notes[String(i).padStart(2, "0")]);
+          } catch (e) {
+            status.textContent = "not saved: " + e.message;
+            status.className = "status error";
+          }
+        }, field === "name" ? 700 : 500);
+      }
+
+      async function load() {
+        const d = await (await fetch("/family-lab/data")).json();
+        d.people.forEach((p, k) => {
+          const i = k + 1;
+          const nn = String(i).padStart(2, "0");
+          const card = document.createElement("div");
+          card.className = "card" + (d.notes[nn] ? " has-note" : "");
+
+          const head = document.createElement("div");
+          head.className = "head";
+          const num = document.createElement("span");
+          num.className = "num";
+          num.textContent = nn;
+          const link = document.createElement("a");
+          link.href = "/?splash=hold&faces=" + i;
+          link.target = "_blank";
+          link.textContent = "see it on the splash ↗";
+          head.append(num);
+          if (p.x) {
+            const off = document.createElement("span");
+            off.className = "off";
+            off.textContent = "not on the splash (skip=1)";
+            head.append(off);
+          }
+          head.append(link);
+
+          const pics = document.createElement("div");
+          pics.className = "pics";
+          if (d.photos.includes(i)) {
+            const img = document.createElement("img");
+            img.src = "/family-lab/photo/" + i;
+            img.alt = "";
+            pics.append(img);
+          } else {
+            const none = document.createElement("div");
+            none.className = "nophoto";
+            none.textContent = "no photo";
+            pics.append(none);
+          }
+          pics.append(cartoon(p));
+
+          const status = document.createElement("div");
+          status.className = "status";
+
+          const nameLabel = document.createElement("label");
+          nameLabel.textContent = "Name";
+          const name = document.createElement("input");
+          name.value = p.n;
+          name.placeholder = "no name shown";
+          if (!d.named.includes(i)) {
+            name.disabled = true;
+            name.title = "Einstein and Monk keep their names";
+          }
+          name.addEventListener("input", () => save(i, "name", name.value, status));
+          nameLabel.append(name);
+
+          const noteLabel = document.createElement("label");
+          noteLabel.textContent = "Notes: what's good, what's wrong";
+          const note = document.createElement("textarea");
+          note.value = d.notes[nn] || "";
+          note.placeholder = "e.g. hair should be shorter, no glasses, bigger smile…";
+          note.addEventListener("input", () => save(i, "note", note.value, status));
+          noteLabel.append(note);
+
+          card.append(head, pics, nameLabel, noteLabel, status);
+          cards.append(card);
+        });
+      }
+      load();
+    </script>
+  </body>
+</html>

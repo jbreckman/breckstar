@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#000000" />
@@ -80,7 +83,11 @@
         color: #ccc;
         border: 1px solid #444;
         border-radius: 3px;
-        font: bold clamp(11px, 3.4vw, 15px) ui-monospace, Menlo, Consolas, monospace;
+        font:
+          bold clamp(11px, 3.4vw, 15px) ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
         padding: 0;
         touch-action: none;
         user-select: none;
@@ -96,11 +103,509 @@
         background: #ccc;
         color: #000;
       }
+      /* Splash screen: an 84 x 32 character grid, scaled to fit the window. Like a text-mode
+         screen, everything moves a whole character cell at a time (CSS steps()) and every
+         character is one solid colour: no smooth slides, fades or gradients. */
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        background: #000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        cursor: default;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      #splash.out {
+        background: transparent;
+        pointer-events: none;
+      }
+      #splash-grid {
+        --lh: 1.1em;
+        position: relative;
+        width: 84ch;
+        height: calc(33 * var(--lh));
+        font:
+          400 min(calc(100vw / 54), calc(100vh / 37)) / var(--lh) Menlo,
+          Consolas,
+          "DejaVu Sans Mono",
+          ui-monospace,
+          monospace;
+      }
+      /* Leaving: the screen clears top to bottom, a row at a time. */
+      #splash.out #splash-grid {
+        animation: splash-clear 0.25s steps(33) both;
+      }
+      #splash pre {
+        position: absolute;
+        margin: 0;
+        font: inherit;
+        line-height: var(--lh);
+        white-space: pre;
+      }
+      /* The reveals below fill "backwards", not "both": once done, each shows as drawn. Held at
+         its last frame, a steps() animation can stop one step short and hide the last letter. */
+      #splash .rainbow {
+        position: absolute;
+        inset: 0;
+        animation: splash-wipe 0.6s steps(84) backwards;
+      }
+      #splash .logo,
+      #splash .shade {
+        animation: splash-drop 0.42s steps(6) backwards;
+      }
+      #splash .shade {
+        color: #4650b4;
+      }
+      #splash .logo span {
+        animation: splash-cycle 0.9s step-end infinite;
+      }
+      #splash .logo .g1 {
+        animation-delay: -0.15s;
+      }
+      #splash .logo .g2 {
+        animation-delay: -0.3s;
+      }
+      #splash .logo .g3 {
+        animation-delay: -0.45s;
+      }
+      #splash .logo .g4 {
+        animation-delay: -0.6s;
+      }
+      #splash .logo .g5 {
+        animation-delay: -0.75s;
+      }
+      #splash .sub {
+        color: #5ff;
+        animation: splash-wipe 0.4s 0.35s steps(var(--w)) backwards;
+      }
+      #splash .twinkle {
+        animation: splash-twinkle 1.2s step-end infinite;
+      }
+      /* Family portraits paint in a row at a time, like a picture coming down a modem. */
+      #splash .portrait {
+        animation: splash-paint 1.3s 0.3s steps(13) backwards;
+      }
+      #splash .portrait.right {
+        animation-delay: 0.9s;
+      }
+      #splash .name {
+        color: #fff;
+        animation: splash-wipe 0.3s 1.6s steps(var(--w)) backwards;
+      }
+      #splash .name.right {
+        animation-delay: 2.2s;
+      }
+      #splash .bar-bg {
+        color: #555;
+      }
+      #splash .bar {
+        color: #5f5;
+        animation: splash-wipe 3.3s 0.1s steps(30) backwards;
+      }
+      @keyframes splash-wipe {
+        from {
+          clip-path: inset(0 100% 0 0);
+        }
+        to {
+          clip-path: inset(0 0 0 0);
+        }
+      }
+      @keyframes splash-clear {
+        from {
+          clip-path: inset(0 0 0 0);
+        }
+        to {
+          clip-path: inset(100% 0 0 0);
+        }
+      }
+      @keyframes splash-drop {
+        from {
+          transform: translateY(calc(-6 * var(--lh)));
+        }
+        to {
+          transform: none;
+        }
+      }
+      /* The EGA rainbow: each letter of the logo steps through it, one behind the next. */
+      @keyframes splash-cycle {
+        0% {
+          color: #f55;
+        }
+        16.66% {
+          color: #fa0;
+        }
+        33.33% {
+          color: #ff5;
+        }
+        50% {
+          color: #5f5;
+        }
+        66.66% {
+          color: #5ff;
+        }
+        83.33% {
+          color: #a5f;
+        }
+      }
+      @keyframes splash-twinkle {
+        0% {
+          color: #555;
+        }
+        25% {
+          color: #aaa;
+        }
+        50% {
+          color: #fff;
+        }
+        75% {
+          color: #aaa;
+        }
+      }
+      @keyframes splash-paint {
+        from {
+          clip-path: inset(0 0 100% 0);
+        }
+        to {
+          clip-path: inset(0 0 0 0);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash * {
+          animation-duration: 0.01s !important;
+          animation-iteration-count: 1 !important;
+        }
+      }
     </style>
   </head>
   <body>
+    <!-- Splash screen: plain HTML, CSS and a classic script, so it shows on the first paint,
+         before the program's bundle has loaded. main.ts calls breckstarReady() when it is up. -->
+    <div id="splash" aria-label="BreckStar"><div id="splash-grid"></div></div>
+    <script src="splash-family.js"></script>
+    <script>
+      (function () {
+        var MIN_MS = 3500; // time on screen; a click or any key skips it
+        var t0 = performance.now();
+        var splash = document.getElementById("splash");
+        var grid = document.getElementById("splash-grid");
+        var html = "";
+        var esc = function (s) {
+          return s
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+        };
+        // One block of text at a character cell. --w is its width, so a wipe steps a character at a time.
+        var put = function (row, col, text, cls, style, raw) {
+          var width = Math.max.apply(
+            null,
+            text.split("\n").map(function (l) {
+              return l.length;
+            }),
+          );
+          html +=
+            '<pre class="' +
+            (cls || "") +
+            '" style="left:' +
+            col +
+            "ch;top:calc(" +
+            row +
+            " * var(--lh));" +
+            "--w:" +
+            width +
+            ";" +
+            (style || "") +
+            '">' +
+            (raw || esc(text)) +
+            "</pre>";
+        };
+
+        // A rainbow arc, one layer per band, that the logo stands under.
+        var BANDS = [
+          "#ff4040",
+          "#ff9f1c",
+          "#ffe53b",
+          "#3ddc55",
+          "#2fa8ff",
+          "#a964ff",
+        ];
+        var CX = 42,
+          CY = 11,
+          RX = 41,
+          RY = 10,
+          INNER = 0.4;
+        var bandRows = BANDS.map(function () {
+          return [];
+        });
+        for (var r = 0; r < CY; r++) {
+          var lines = BANDS.map(function () {
+            return "";
+          });
+          for (var c = 0; c < 84; c++) {
+            var dx = (c + 0.5 - CX) / RX,
+              dy = (r + 0.5 - CY) / RY;
+            var t = Math.sqrt(dx * dx + dy * dy);
+            var b =
+              t <= 1 && t >= INNER
+                ? Math.floor(((1 - t) / (1 - INNER)) * BANDS.length)
+                : -1;
+            for (var i = 0; i < BANDS.length; i++)
+              lines[i] += i === b ? "▓" : " ";
+          }
+          for (var j = 0; j < BANDS.length; j++) bandRows[j].push(lines[j]);
+        }
+        html += '<div class="rainbow">';
+        bandRows.forEach(function (rows, i) {
+          put(0, 0, rows.join("\n"), "band", "color:" + BANDS[i]);
+        });
+        html += "</div>";
+
+        // BRECKSTAR in big block letters, slanted like the WordStar logo.
+        var G = {
+          B: [
+            "██████╗ ",
+            "██╔══██╗",
+            "██████╔╝",
+            "██╔══██╗",
+            "██████╔╝",
+            "╚═════╝ ",
+          ],
+          R: [
+            "██████╗ ",
+            "██╔══██╗",
+            "██████╔╝",
+            "██╔══██╗",
+            "██║  ██║",
+            "╚═╝  ╚═╝",
+          ],
+          E: [
+            "███████╗",
+            "██╔════╝",
+            "█████╗  ",
+            "██╔══╝  ",
+            "███████╗",
+            "╚══════╝",
+          ],
+          C: [
+            " ██████╗",
+            "██╔════╝",
+            "██║     ",
+            "██║     ",
+            "╚██████╗",
+            " ╚═════╝",
+          ],
+          K: [
+            "██╗  ██╗",
+            "██║ ██╔╝",
+            "█████╔╝ ",
+            "██╔═██╗ ",
+            "██║  ██╗",
+            "╚═╝  ╚═╝",
+          ],
+          S: [
+            "███████╗",
+            "██╔════╝",
+            "███████╗",
+            "╚════██║",
+            "███████║",
+            "╚══════╝",
+          ],
+          T: [
+            "████████╗",
+            "╚══██╔══╝",
+            "   ██║   ",
+            "   ██║   ",
+            "   ██║   ",
+            "   ╚═╝   ",
+          ],
+          A: [
+            " █████╗ ",
+            "██╔══██╗",
+            "███████║",
+            "██╔══██║",
+            "██║  ██║",
+            "╚═╝  ╚═╝",
+          ],
+        };
+        // Each letter is one solid colour, and the colours chase along the word.
+        var WORD = "BRECKSTAR";
+        var logo = [],
+          logoHtml = [];
+        for (var lr = 0; lr < 6; lr++) {
+          var line = "",
+            out = "";
+          for (var li = 0; li < WORD.length; li++) {
+            var part = G[WORD[li]][lr];
+            line += part;
+            out += part.replace(/[^█]+|█+/g, function (m) {
+              return m[0] === "█"
+                ? '<span class="g' + (li % 6) + '">' + m + "</span>"
+                : m.replace(/./g, " ");
+            });
+          }
+          logo.push(line);
+          logoHtml.push(out);
+        }
+        var logoText = logo.join("\n");
+        put(12, 5, logoText.replace(/█/g, " "), "shade");
+        put(12, 5, logoText, "logo", "", logoHtml.join("\n"));
+        put(18, 18, "P R O F E S S I O N A L    R E L E A S E    5", "sub");
+
+        // Twinkling stars around the rainbow.
+        var STARS = ["*", "+", "·", "✦", "✧", "★"];
+        var SPOTS = [
+          [0, 4],
+          [1, 12],
+          [3, 3],
+          [5, 7],
+          [8, 1],
+          [0, 30],
+          [2, 78],
+          [4, 81],
+          [6, 76],
+          [9, 82],
+          [0, 55],
+          [8, 34],
+          [6, 41],
+          [9, 48],
+          [7, 52],
+          [9, 39],
+          [18, 6],
+          [18, 78],
+          [32, 44],
+          [17, 1],
+        ];
+        SPOTS.forEach(function (p, i) {
+          put(
+            p[0],
+            p[1],
+            STARS[i % STARS.length],
+            "twinkle",
+            "animation-delay:-" + ((i * 0.3) % 1.2).toFixed(1) + "s",
+          );
+        });
+
+        // Two cartoons, picked at random: the family, plus Einstein and Monk (drawn by
+        // scripts/make-family-cartoons.py). Each character has its own colour, 3 hex digits per
+        // character in p.c. p.b is the same picture with the eyes shut, for a blink now and then.
+        var FAMILY = window.BRECKSTAR_FAMILY || [];
+        // ?faces=3,24 shows those two (numbered from 1, as in the script), for working on them.
+        var picks = (
+          (/[?&]faces=([\d,]+)/.exec(location.search) || [])[1] || ""
+        )
+          .split(",")
+          .map(function (n) {
+            return n - 1;
+          })
+          .filter(function (k) {
+            return k >= 0 && k < FAMILY.length;
+          })
+          .slice(0, 2);
+        // The rest at random, leaving out any marked x (a second photo of someone).
+        var pool = FAMILY.map(function (p, k) {
+          return p.x ? -1 : k;
+        }).filter(function (k) {
+          return k >= 0 && picks.indexOf(k) < 0;
+        });
+        while (pool.length && picks.length < 2)
+          picks.push(
+            pool.splice(Math.floor(Math.random() * pool.length), 1)[0],
+          );
+        var paint = function (text, colours) {
+          var ci = 0;
+          return text
+            .split("\n")
+            .map(function (line) {
+              var out = "",
+                run = "",
+                runC = "";
+              for (var x = 0; x <= line.length; x++) {
+                var ch = line[x],
+                  c = x < line.length ? colours.substr(ci++ * 3, 3) : "";
+                if (ch === " ") c = "";
+                if (c !== runC || x === line.length) {
+                  if (run)
+                    out += runC
+                      ? '<span style="color:#' +
+                        runC +
+                        '">' +
+                        esc(run) +
+                        "</span>"
+                      : run;
+                  run = "";
+                  runC = c;
+                }
+                run += ch || "";
+              }
+              return out;
+            })
+            .join("\n");
+        };
+        var faces = picks.map(function (k, side) {
+          var p = FAMILY[k],
+            col = side ? 58 : 2,
+            cls = side ? "right" : "left";
+          put(19, col, p.t, "portrait " + cls, "", paint(p.t, p.c));
+          if (p.n)
+            put(
+              32,
+              col + Math.floor((24 - p.n.length) / 2),
+              p.n,
+              "name " + cls,
+            );
+          return [paint(p.t, p.c), paint(p.b || p.t, p.c)];
+        });
+
+        // A loading bar.
+        put(31, 27, "░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░", "bar-bg");
+        put(31, 27, "██████████████████████████████", "bar");
+        grid.innerHTML = html;
+
+        // Blink: each face shuts its eyes for a moment every few seconds, not both at once.
+        var pics = grid.querySelectorAll(".portrait"),
+          beat = 0;
+        var tick = setInterval(function () {
+          beat++;
+          faces.forEach(function (f, i) {
+            var shut = (beat + i * 7) % 16 === 0;
+            if (pics[i]) pics[i].innerHTML = f[shut ? 1 : 0];
+          });
+        }, 180);
+
+        var gone = false;
+        var hide = function () {
+          if (gone) return;
+          gone = true;
+          clearInterval(tick);
+          splash.classList.add("out");
+          setTimeout(function () {
+            splash.remove();
+          }, 260);
+        };
+        window.breckstarReady = function () {
+          if (/[?&]splash=hold/.test(location.search)) return; // for working on the splash
+          setTimeout(hide, Math.max(0, MIN_MS - (performance.now() - t0)));
+        };
+        window.addEventListener("keydown", hide, true);
+        splash.addEventListener("pointerdown", function (e) {
+          e.preventDefault();
+          hide();
+        });
+      })();
+    </script>
     <div id="frame"><canvas id="screen"></canvas></div>
-    <textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Keyboard input"></textarea>
+    <textarea
+      id="kbd"
+      autocapitalize="off"
+      autocomplete="off"
+      autocorrect="off"
+      spellcheck="false"
+      aria-label="Keyboard input"
+    ></textarea>
     <div id="toolbar" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

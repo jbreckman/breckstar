@@ -118,6 +118,8 @@ async function main() {
 
   const launch = await host.launchFile().catch(() => null);
   if (launch) app.pendingOpen = launch;
+  // The splash screen in index.html fades once the program is ready.
+  (window as unknown as { breckstarReady?: () => void }).breckstarReady?.();
   for (;;) {
     ended = false;
     await openingMenu(app);

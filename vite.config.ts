@@ -1,7 +1,10 @@
 import { defineConfig } from "vitest/config";
+import { familyLab } from "./scripts/family-lab";
 
 export default defineConfig({
   base: "./",
+  // The splash cartoons' family lab at /family-lab (dev server only): see scripts/family-lab.ts.
+  plugins: [familyLab()],
   // Allow tunnels (ngrok) to reach the dev and preview servers.
   server: { allowedHosts: [".ngrok-free.app", ".ngrok.app", ".ngrok.io", ".ngrok-free.dev"] },
   preview: { allowedHosts: [".ngrok-free.app", ".ngrok.app", ".ngrok.io", ".ngrok-free.dev"] },
